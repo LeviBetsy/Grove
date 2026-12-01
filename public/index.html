@@ -7,7 +7,7 @@
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M16 2 L27 18 H21 L28 28 H4 L11 18 H5 Z' fill='%233f9b55'/><rect x='14' y='26' width='4' height='5' fill='%238b5a3c'/></svg>" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,700&family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,700&family=Nunito:wght@400;600;700;800&family=Newsreader:ital,opsz,wght@0,6..72,400;1,6..72,400&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
@@ -17,12 +17,14 @@
     <div class="stars" id="stars"></div>
     <div class="sun"></div>
     <div class="moon"></div>
+    <div class="rain-veil"></div>
     <svg class="trees layer-far" id="treesFar" viewBox="0 0 1600 600" preserveAspectRatio="xMidYMax slice"></svg>
     <div class="mist mist-a"></div>
     <svg class="trees layer-mid" id="treesMid" viewBox="0 0 1600 600" preserveAspectRatio="xMidYMax slice"></svg>
     <div class="mist mist-b"></div>
     <svg class="trees layer-near" id="treesNear" viewBox="0 0 1600 600" preserveAspectRatio="xMidYMax slice"></svg>
     <div class="fireflies" id="fireflies"></div>
+    <canvas class="rain" id="rain"></canvas>
   </div>
 
   <header class="topbar">
@@ -36,19 +38,44 @@
       <span class="brand-tokens" id="groveTokenCount"></span>
       <span class="grove-alert" id="groveAlert" hidden aria-label="A token is ready to choose">!</span>
     </button>
-    <nav class="tabs" id="tabs" aria-label="Trackers"></nav>
-    <div class="menus">
-      <button class="btn btn-ghost small menu-btn" id="popOutBtn" aria-pressed="false" title="Float a small potion over your other windows">
-        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><rect x="12" y="12" width="7" height="5" rx="1" fill="currentColor"/></svg>
-        Pop out
-      </button>
+    <!-- Today: the home board, everything open in four lanes plus the day's pinned plan (app.js openToday) -->
+    <button type="button" class="todo-sign today-sign" id="todayBtn" aria-pressed="false" title="Today">
+      <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M15.5 8.5 13.4 13.4 8.5 15.5 10.6 10.6z" fill="currentColor"/></svg>
+      <span class="todo-sign-name">Today</span>
+      <span class="todo-sign-count" id="todayCount"></span>
+    </button>
+    <!-- Journeys, Routines, Todos, Clearing: one row of menu buttons (app.js renderJourneysMenu / renderRoutinesMenu) -->
+    <nav class="menus nav-menus" aria-label="Trackers">
       <div class="menu-wrap">
-        <button class="btn btn-ghost small menu-btn" id="routinesBtn" aria-haspopup="true" aria-expanded="false">
+        <button class="btn btn-ghost small menu-btn" id="journeysBtn" aria-haspopup="true" aria-expanded="false" aria-pressed="false">
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 21V3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M6 4h12l-3 3.75L18 11.5H6z" fill="currentColor"/></svg>
+          Journeys <span class="count" id="journeysCount"></span>
+        </button>
+        <div class="popover popover-left" id="journeysMenu" hidden></div>
+      </div>
+      <div class="menu-wrap">
+        <button class="btn btn-ghost small menu-btn" id="routinesBtn" aria-haspopup="true" aria-expanded="false" aria-pressed="false">
           <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="currentColor"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
           Routines
         </button>
-        <div class="popover" id="routinesMenu" hidden></div>
+        <div class="popover popover-left" id="routinesMenu" hidden></div>
       </div>
+      <!-- Todos: always here, never deleted -->
+      <button type="button" class="btn btn-ghost small menu-btn" id="todoBtn" aria-pressed="false" title="Todos">
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 6.5l1.6 1.6L8.6 5M4 12.5l1.6 1.6 3-3.1M4 18.5l1.6 1.6 3-3.1" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 7h8M12 13h8M12 19h6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+        Todos <span class="count" id="todoCount"></span>
+      </button>
+      <!-- The Clearing: the parts of life around you, each with a loose rhythm (app.js openClearing) -->
+      <button type="button" class="btn btn-ghost small menu-btn" id="clearingBtn" aria-pressed="false" title="Clearing">
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 21v-9" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M12 13C12 8 8.5 5.5 4 5.5 4 10 7.5 13 12 13zM12 11c0-4 3-6.5 8-6.5 0 4-3 6.5-8 6.5z" fill="currentColor"/><path d="M6 21h12" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+        Clearing <span class="count" id="clearingCount"></span>
+      </button>
+    </nav>
+    <div class="menus side-menus">
+      <button class="btn btn-ghost small menu-btn" id="journalBtn" title="Open your notebook">
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 3h12a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H6z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M6 3v18M3.5 7H8M3.5 12H8M3.5 17H8M10 8h6M10 11.5h4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        Notebook
+      </button>
       <div class="menu-wrap">
         <button class="btn btn-ghost small menu-btn" id="archiveBtn" aria-haspopup="true" aria-expanded="false">
           <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M3 5h18v4H3zM5 9v10h14V9M10 13h4" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
@@ -117,7 +144,6 @@
           <div class="legs" id="legs"></div>
         </div>
         <div class="task-panel" id="taskPanel" hidden>
-          <div class="race" id="race" hidden aria-live="polite"></div>
           <div class="tasks" id="tasks"></div>
           <p class="hint" id="taskHint"></p>
         </div>
@@ -141,6 +167,106 @@
 
         <a class="scroll-cue" href="#trail">Trail log ↓</a>
       </div>
+
+      <!-- Today: the home view. Every open thing in four lanes, acted on right here; ☆ pins a thing into
+           the day's plan strip (db.plans, per local day). Lists are drawn by app.js renderToday. -->
+      <div class="today-view" id="todayView" hidden>
+        <div class="today-board">
+          <div class="today-main">
+          <div class="today-head">
+            <h1>Today</h1>
+            <p class="today-date" id="todayDate"></p>
+            <p class="today-sum" id="todaySum"></p>
+          </div>
+          <section class="today-plan" aria-label="Today's plan">
+            <ul class="today-plan-list" id="todayPlan"></ul>
+            <p class="today-plan-empty" id="todayPlanEmpty">Pin things with ☆ to plan your day</p>
+          </section>
+          <div class="today-lanes" id="todayLanes">
+            <section class="lane" id="laneRoutines">
+              <h2><span aria-hidden="true">☀</span> Routines <small class="lane-count"></small></h2>
+              <ul class="lane-list"></ul>
+            </section>
+            <section class="lane" id="laneJourneys">
+              <h2><span aria-hidden="true">🧭</span> Journeys <small class="lane-count"></small></h2>
+              <ul class="lane-list"></ul>
+            </section>
+            <section class="lane" id="laneTodos">
+              <h2><span aria-hidden="true">☑</span> Todos <small class="lane-count"></small></h2>
+              <ul class="lane-list"></ul>
+              <form class="lane-add" id="todayTodoForm" autocomplete="off">
+                <input id="todayTodoName" type="text" maxlength="200" placeholder="Something to do…" aria-label="New todo" />
+                <button type="submit" class="btn btn-gold small">Add</button>
+              </form>
+            </section>
+            <section class="lane" id="laneClearing">
+              <h2><span aria-hidden="true">🌿</span> Clearing <small class="lane-count"></small></h2>
+              <ul class="lane-list"></ul>
+            </section>
+          </div>
+          </div>
+          <!-- The day planner: drag anything from the plan or the lanes onto a half-hour slot (app.js renderDay) -->
+          <aside class="day-plan" aria-label="Day planner">
+            <h2><span aria-hidden="true">🕯</span> The day <small id="dayCount"></small></h2>
+            <p class="day-hint">Drag things onto a half hour</p>
+            <div class="day-scroll" id="dayScroll">
+              <ol class="day-hours" id="dayHours"></ol>
+              <div class="day-now" id="dayNow" hidden></div>
+            </div>
+          </aside>
+        </div>
+      </div>
+
+      <!-- Todos view: a noticeboard with one list that's always here (app.js openTodos) -->
+      <div class="todo-view" id="todoView" hidden>
+        <div class="todo-board">
+          <div class="todo-paper">
+            <div class="todo-head">
+              <h1>Todos</h1>
+              <p class="todo-sum" id="todoSum"></p>
+            </div>
+            <form class="todo-add" id="todoForm" autocomplete="off">
+              <input id="todoName" type="text" maxlength="200" placeholder="Something to do…" aria-label="New todo" />
+              <div class="todo-worth" id="todoWorth" role="radiogroup" aria-label="Grove worth when done" title="How much of the Grove bar it fills when done"></div>
+              <button type="submit" class="btn btn-gold small">Add</button>
+            </form>
+            <ul class="todo-list" id="todoList" aria-label="To do"></ul>
+            <h2 class="todo-archive-head">Archive <small id="todoDoneCount"></small></h2>
+            <ul class="todo-list todo-done" id="todoDone" aria-label="Done"></ul>
+          </div>
+        </div>
+      </div>
+
+      <!-- The Clearing: you in the middle, the parts of your life around you. Each droops as the days
+           since you last tended it pass its rhythm ("about every N days"). Never dies, no streaks. -->
+      <div class="clearing-view" id="clearingView" hidden>
+        <div class="clearing-head">
+          <h1>Clearing</h1>
+          <p class="clearing-sum" id="clearingSum"></p>
+        </div>
+        <div class="clearing-stage" id="clearingStage">
+          <svg class="clearing-lines" id="clearingLines" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"></svg>
+          <canvas class="clearing-hero" id="clearingHero"></canvas>
+          <div class="clearing-plants" id="clearingPlants"></div>
+          <div class="area-pop" id="areaPop" hidden></div>
+          <div class="float-layer" id="clearingFloat"></div>
+        </div>
+        <div class="clearing-new">
+          <div class="clearing-chips" id="clearingChips"></div>
+          <form class="clearing-form" id="clearingForm" autocomplete="off">
+            <input id="areaEmoji" class="area-emoji-input" type="text" maxlength="8" placeholder="🌱" aria-label="Emoji (optional)" />
+            <input id="areaName" type="text" maxlength="60" placeholder="Another part of your life…" aria-label="New area name" />
+            <label class="area-every-label">about every
+              <input id="areaEvery" type="number" min="1" max="60" value="3" aria-label="Days between tends" />
+              days</label>
+            <button type="submit" class="btn btn-gold small">Plant</button>
+          </form>
+        </div>
+        <div class="panel clearing-log-panel">
+          <div class="panel-head"><h2>Clearing log</h2></div>
+          <ol class="log" id="clearingLog"></ol>
+        </div>
+      </div>
     </section>
 
     <section class="trail" id="trail" hidden>
@@ -152,7 +278,7 @@
   </main>
 
   <!-- Editor sheet: plants or tends a routine (data/templates.json) or a journey's stages.
-       Rows are name + percent; app.js EDITORS sets the wording and the 100% rule per mode. -->
+       Rows are a name (+ a share for journey stages); app.js EDITORS sets the wording and rules per mode. -->
   <dialog class="sheet" id="sheet" aria-labelledby="sheetTitle">
     <form id="sheetForm" autocomplete="off" novalidate>
       <div class="sheet-head">
@@ -193,12 +319,11 @@
         </label>
       </div>
 
-      <!-- routines only: an optional time limit to race each day -->
-      <div class="field" id="sheetClockField">
-        <span>Race the clock <small>· minutes to tick every task, empty for no timer</small></span>
-        <label class="te-clock">
-          <input id="sheetMinutes" type="number" min="1" max="720" step="1" placeholder="No timer" aria-label="Time limit in minutes" />
-          <i>minutes</i>
+      <!-- routines only: finish every task before this time of day for a +30% early bonus -->
+      <div class="field" id="sheetBonusField" hidden>
+        <span>Early bonus <small>· finish every task before this time for +30% (leave empty for none)</small></span>
+        <label class="te-clock te-bonus">
+          <input id="sheetBonus" type="time" step="60" aria-label="Early bonus time" />
         </label>
       </div>
 
@@ -260,6 +385,51 @@
         <button type="submit" class="btn btn-gold" id="spendGo">Spend…</button>
       </div>
     </form>
+  </dialog>
+
+  <!-- The notebook: a journal kept in data/journal.json. Binder of pages on the left, the open page on the right. -->
+  <dialog class="notebook" id="journal" aria-label="Notebook">
+    <div class="nb-book">
+      <aside class="nb-binder">
+        <div class="nb-binder-head">
+          <p class="eyebrow">Notebook</p>
+          <button type="button" class="icon-btn" id="nbNewBtn" title="New page" aria-label="New page">
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+          </button>
+        </div>
+        <form class="nb-new" id="nbNewForm" autocomplete="off" hidden>
+          <input id="nbNewName" type="text" maxlength="60" placeholder="Name this page…" aria-label="New page name" />
+        </form>
+        <ul class="nb-list" id="nbList" aria-label="Pages"></ul>
+        <p class="nb-count" id="nbCount"></p>
+      </aside>
+      <div class="nb-rings" aria-hidden="true"></div>
+      <section class="nb-page" id="nbPage">
+        <div class="nb-page-head">
+          <input class="nb-title" id="nbTitle" type="text" maxlength="60" spellcheck="false" aria-label="Page name" />
+          <button type="button" class="icon-btn" id="nbHighlightBtn" title="Highlight selection (⌥H)" aria-label="Highlight selection" aria-pressed="false">
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="m14 4 6 6-9 9H6l-1-1v-5z M12 6l6 6 M4 21h9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <button type="button" class="icon-btn danger" id="nbDeleteBtn" title="Delete page" aria-label="Delete page">
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+          </button>
+          <button type="button" class="icon-btn" id="nbCloseBtn" title="Close notebook (Esc)" aria-label="Close notebook">
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+          </button>
+        </div>
+        <p class="nb-meta" id="nbMeta"></p>
+        <div class="nb-sheet" id="nbSheet">
+          <div class="nb-marks" id="nbMarks" aria-hidden="true"></div>
+          <textarea class="nb-body" id="nbBody" placeholder="Write what's on your mind…" aria-label="Page text"></textarea>
+        </div>
+        <div class="nb-blank" id="nbBlank" hidden>
+          <p class="nb-blank-icon" aria-hidden="true">📓</p>
+          <h2>A fresh notebook</h2>
+          <p>Name your first page to start writing.</p>
+          <button type="button" class="btn btn-gold" id="nbBlankNew">＋ New page</button>
+        </div>
+      </section>
+    </div>
   </dialog>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>

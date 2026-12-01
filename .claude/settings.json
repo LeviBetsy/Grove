@@ -1,0 +1,8 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(./scripts/stop-server.sh)",
+      "Bash(node --check:*)"
+    ]
+  }
+}

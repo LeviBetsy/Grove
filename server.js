@@ -14,6 +14,7 @@ const PUBLIC_DIR = path.join(__dirname, 'public');
 const DATA_DIR = process.env.GROVE_DATA_DIR || path.join(__dirname, 'data');
 const DATA_FILE = path.join(DATA_DIR, 'projects.json');
 const TEMPLATES_FILE = path.join(DATA_DIR, 'templates.json');
+const JOURNAL_FILE = path.join(DATA_DIR, 'journal.json');
 
 // Written to data/templates.json the first time the server starts.
 // Routines can be added in the app (Plant → Routine) or by editing that file by hand;
@@ -24,20 +25,20 @@ const DEFAULT_TEMPLATES = {
       id: 'get-out-of-bed',
       name: 'Get out of bed',
       tasks: [
-        { name: 'Fold sheet', percent: 10 },
-        { name: 'Brush teeth', percent: 10 },
-        { name: 'Breakfast or lunch', percent: 20 },
+        { name: 'Fold sheet' },
+        { name: 'Brush teeth' },
+        { name: 'Breakfast or lunch' },
       ],
     },
     {
       id: 'bedtime',
       name: 'Bedtime',
       tasks: [
-        { name: 'Put phone away', percent: 15 },
-        { name: 'Brush teeth', percent: 10 },
-        { name: 'Wash face', percent: 10 },
-        { name: "Lay out tomorrow's clothes", percent: 10 },
-        { name: 'Lights out', percent: 15 },
+        { name: 'Put phone away' },
+        { name: 'Brush teeth' },
+        { name: 'Wash face' },
+        { name: "Lay out tomorrow's clothes" },
+        { name: 'Lights out' },
       ],
     },
   ],
@@ -88,6 +89,9 @@ const TOKEN_TYPES = ['terraform', 'recruit', 'design', 'building'];
 // Spending tokens at the campfire (db.grove.spends, append-only): each token buys one hour on a timer.
 const HOUR_MS = 60 * 60 * 1000;
 const MAX_SPEND = 24;
+const MAX_PINS = 40;      // pinned things on one day's Today plan
+const MAX_PIN_LEN = 200;  // also the cap on a hidden key
+const MAX_HIDDEN = 300;   // things cleared off one day's Today board
 // The 7 generic tokens grown before types existed
 const FIRST_PICKS = ['design', 'design', 'terraform', 'terraform', 'building', 'building', 'recruit'];
 function migrateGrove() {
@@ -108,10 +112,92 @@ function saveDb() {
   return writeQueue;
 }
 
+// ---------- journal (the notebook) ----------
+// Its own file, data/journal.json: { pages: [{ id, title, body, highlights?, createdAt, updatedAt }] }.
+// Same rules as projects.json: loaded once, written tmp + rename, and never overwritten if unreadable.
+function loadJournal() {
+  try {
+    const j = JSON.parse(fs.readFileSync(JOURNAL_FILE, 'utf8'));
+    if (!Array.isArray(j.pages)) throw new Error('missing "pages" array');
+    return j;
+  } catch (err) {
+    if (err.code === 'ENOENT') return { pages: [] };
+    console.error(`\n  Could not read ${JOURNAL_FILE}: ${err.message}`);
+    console.error('  Fix or move that file, then start again.\n');
+    process.exit(1);
+  }
+}
+
+const journal = loadJournal();
+let journalQueue = Promise.resolve();
+
+function saveJournal() {
+  const snapshot = JSON.stringify(journal, null, 2);
+  journalQueue = journalQueue.then(async () => {
+    await fsp.mkdir(DATA_DIR, { recursive: true });
+    const tmp = JOURNAL_FILE + '.tmp';
+    await fsp.writeFile(tmp, snapshot);
+    await fsp.rename(tmp, JOURNAL_FILE);
+  });
+  return journalQueue;
+}
+
+const MAX_PAGE_CHARS = 200000;
+const MAX_PAGES = 500;
+const MAX_HIGHLIGHTS = 2000;
+
+// Highlights are character ranges into a page's body: [{ start, end }], sorted and never overlapping.
+// Returns null if the list isn't valid. Ranges past the end of the text are trimmed to fit.
+function cleanHighlights(raw, length) {
+  if (!Array.isArray(raw) || raw.length > MAX_HIGHLIGHTS) return null;
+  if (!raw.every((h) => h && Number.isInteger(h.start) && Number.isInteger(h.end))) return null;
+  const merged = [];
+  const ranges = raw
+    .map((h) => ({ start: clamp(h.start, 0, length), end: clamp(h.end, 0, length) }))
+    .filter((h) => h.end > h.start)
+    .sort((a, b) => a.start - b.start);
+  for (const h of ranges) {
+    const last = merged[merged.length - 1];
+    if (last && h.start <= last.end) last.end = Math.max(last.end, h.end);
+    else merged.push(h);
+  }
+  return merged;
+}
+
 // ---------- helpers ----------
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const round1 = (v) => Math.round(v * 10) / 10;
 const now = () => new Date().toISOString();
+
+// Reorder `item` within `list` from a move body: {by: -1 | 1} shifts it one place (doing nothing at
+// the top / bottom), {to: n} puts it at index n. Returns null for a bad body, else whether it moved.
+function moveInList(list, item, body) {
+  const from = list.indexOf(item);
+  let to;
+  if (body.to !== undefined) {
+    to = Number(body.to);
+    if (!Number.isInteger(to) || to < 0 || to >= list.length) return null;
+  } else {
+    const by = Number(body.by);
+    if (by !== -1 && by !== 1) return null;
+    to = clamp(from + by, 0, list.length - 1);
+  }
+  if (to === from) return false;
+  list.splice(from, 1);
+  list.splice(to, 0, item);
+  return true;
+}
+
+// Like moveInList, but places count only the items `isIn` picks; the others keep their spots in `list`.
+function moveAmong(list, isIn, item, body) {
+  const part = list.filter(isIn);
+  const moved = moveInList(part, item, body);
+  if (moved) {
+    let next = 0;
+    list.forEach((x, i) => { if (isIn(x)) list[i] = part[next++]; });
+  }
+  return moved;
+}
 const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -136,31 +222,30 @@ async function loadTemplates() {
     const name = cleanName(t && t.name);
     if (!name) throw new Error(`templates.json: template #${i + 1} needs a "name"`);
     if (!Array.isArray(t.tasks) || !t.tasks.length) throw new Error(`templates.json: "${name}" needs a "tasks" list`);
+    // Every task is an equal share of the potion. An old "percent" field is ignored.
     const tasks = t.tasks.map((k, j) => {
       const taskName = cleanName(k && k.name);
-      const percent = Number(k && k.percent);
-      if (!taskName || !Number.isFinite(percent) || percent <= 0 || percent > 100) {
-        throw new Error(`templates.json: "${name}" task #${j + 1} needs a "name" and a "percent" between 0 and 100`);
-      }
-      return { name: taskName, percent: round1(percent) };
+      if (!taskName) throw new Error(`templates.json: "${name}" task #${j + 1} needs a "name"`);
+      return { name: taskName };
     });
-    const clock = parseMinutes(t.minutes);
-    if (clock.error) throw new Error(`templates.json: "${name}" has a "minutes" time limit that isn't a whole number from 1 to ${MAX_MINUTES}`);
     const worth = parseWorth(t.worth);
     if (worth.error) throw new Error(`templates.json: "${name}" has a "worth" that isn't a number from 0 to ${MAX_WORTH}`);
-    return { id: String(t.id || slug(name)), name, ...(clock.minutes && { minutes: clock.minutes }), worth: worth.worth, tasks };
+    const bonus = parseBonusBy(t.bonusBy);
+    if (bonus.error) throw new Error(`templates.json: "${name}" has a "bonusBy" that isn't a time like "10:00"`);
+    return { id: String(t.id || slug(name)), name, worth: worth.worth, ...(bonus.bonusBy && { bonusBy: bonus.bonusBy }), tasks }; // an old "minutes" field is ignored
   });
 }
 
-// A routine's optional time limit (racing the clock), in whole minutes.
-// Missing, null, "" or 0 means no timer.
-const MAX_MINUTES = 720;
-function parseMinutes(v) {
-  if (v === undefined || v === null || v === '' || v === 0) return { minutes: null };
-  const n = Number(v);
-  if (!Number.isInteger(n) || n < 1 || n > MAX_MINUTES) return { error: true };
-  return { minutes: n };
+// Early bonus: a routine may carry "bonusBy", a local time of day ("HH:MM"). Finishing every task of
+// that day before it adds 30% on top of the routine's Grove share (worked out on the client).
+// Missing, null or "" means no bonus.
+function parseBonusBy(v) {
+  if (v === undefined || v === null || v === '') return { bonusBy: null };
+  const m = /^(\d{1,2}):([0-5]\d)$/.exec(String(v).trim());
+  if (!m || Number(m[1]) > 23) return { error: true };
+  return { bonusBy: `${m[1].padStart(2, '0')}:${m[2]}` };
 }
+const BONUS_ERROR = 'The bonus time should be a time of day like 10:00, or empty for no bonus.';
 
 // How much of the Grove bar a tracker fills when it's full, in percent (300 = three Grove tokens).
 // Missing, null or "" means the default 100.
@@ -172,6 +257,38 @@ function parseWorth(v) {
   if (!Number.isFinite(n) || n < 0 || n > MAX_WORTH) return { error: true };
   return { worth: round1(n) };
 }
+
+// Todos: one always-there list (db.todos, absent on older files) for things outside any tracker.
+// A ticked todo adds its worth (5–20% of the Grove bar, default 5) to the Grove.
+const TODO_WORTH_MIN = 5, TODO_WORTH_MAX = 20, TODO_WORTH_DEFAULT = 5;
+const MAX_TODO_CHARS = 200;
+function parseTodoWorth(v) {
+  if (v === undefined || v === null || v === '') return { worth: TODO_WORTH_DEFAULT };
+  const n = Number(v);
+  if (!Number.isFinite(n) || n < TODO_WORTH_MIN || n > TODO_WORTH_MAX) return { error: true };
+  return { worth: round1(n) };
+}
+
+// Life areas (the Clearing): db.areas, absent on older files. Each has a loose cadence ("about every
+// N days") and a log of tends; every tend adds the area's worth (1–20% of the Grove bar, default 5).
+// Thirst, the Grove share and the weekly balance bonus are all derived on the client.
+const AREA_EVERY_MAX = 60, AREA_WORTH_MIN = 1, AREA_WORTH_MAX = 20, AREA_WORTH_DEFAULT = 5;
+// How many levels of thirst a tend takes away (one level = one rhythm). Saved on each tend;
+// older tends don't have it and made the area fully fresh.
+const TEND_LEVELS = 2;
+function parseEvery(v) {
+  const n = Number(v);
+  if (!Number.isInteger(n) || n < 1 || n > AREA_EVERY_MAX) return { error: true };
+  return { every: n };
+}
+function parseAreaWorth(v) {
+  if (v === undefined || v === null || v === '') return { worth: AREA_WORTH_DEFAULT };
+  const n = Number(v);
+  if (!Number.isFinite(n) || n < AREA_WORTH_MIN || n > AREA_WORTH_MAX) return { error: true };
+  return { worth: round1(n) };
+}
+// one emoji (a few code points for flags/skin tones), or none
+const cleanEmoji = (v) => [...String(v ?? '').trim()].slice(0, 4).join('');
 
 // The id a raw templates.json entry is known by (same fallback as loadTemplates).
 const rawTemplateId = (t) => String((t && t.id) || slug(cleanName(t && t.name)));
@@ -188,26 +305,21 @@ function routineFromBody(body) {
   const tasks = [];
   for (const [i, k] of list.entries()) {
     const taskName = cleanName(k && k.name);
-    const percent = round1(Number(k && k.percent));
     if (!taskName) return { error: `Task ${i + 1} needs a name.` };
-    if (!Number.isFinite(percent) || percent <= 0 || percent > 100) {
-      return { error: `“${taskName}” needs a percent above 0 and up to 100.` };
-    }
-    tasks.push({ name: taskName, percent });
+    tasks.push({ name: taskName });
   }
-  const total = round1(tasks.reduce((s, k) => s + k.percent, 0));
-  if (total > 100) return { error: `Your tasks add up to ${total}%. Trim them to 100% or less.` };
-  const clock = parseMinutes(body.minutes);
-  if (clock.error) return { error: `The time limit should be whole minutes, from 1 to ${MAX_MINUTES}. Leave it empty for no timer.` };
   const worth = parseWorth(body.worth);
   if (worth.error) return { error: WORTH_ERROR };
-  return { name, minutes: clock.minutes, worth: worth.worth, tasks };
+  const bonus = parseBonusBy(body.bonusBy);
+  if (bonus.error) return { error: BONUS_ERROR };
+  return { name, worth: worth.worth, bonusBy: bonus.bonusBy, tasks };
 }
 
-// The routine as written to templates.json: the time limit only when there is one, the worth only when it isn't 100
+// The routine as written to templates.json: the worth only when it isn't 100, the bonus time only when set
 const templateFields = (input) => ({
-  name: input.name, ...(input.minutes && { minutes: input.minutes }),
-  ...(input.worth !== undefined && input.worth !== 100 && { worth: input.worth }), tasks: input.tasks,
+  name: input.name,
+  ...(input.worth !== undefined && input.worth !== 100 && { worth: input.worth }),
+  ...(input.bonusBy && { bonusBy: input.bonusBy }), tasks: input.tasks,
 });
 
 const nameTaken = (list, name, exceptId) =>
@@ -215,6 +327,7 @@ const nameTaken = (list, name, exceptId) =>
 
 // Pretty-print templates.json the way it's hand-written: one task per line.
 const templatesJson = (doc) => JSON.stringify(doc, null, 2)
+  .replace(/\{\n\s+"name": ("(?:[^"\\]|\\.)*")\n\s+\}/g, '{ "name": $1 }')
   .replace(/\{\n\s+"name": ("(?:[^"\\]|\\.)*"),\n\s+"percent": ([\d.]+)\n\s+\}/g, '{ "name": $1, "percent": $2 }') + '\n';
 
 let templatesQueue = Promise.resolve();
@@ -255,7 +368,7 @@ function journeyProgress(p) {
 
 // ---------- task shapes (JSDoc only: these are plain JSON objects, not classes) ----------
 // Stage tasks and smaller tasks (subtasks) belong to journeys. A routine day has its own,
-// different kind of task (RoutineTask), which carries a percent and has no subtasks.
+// different kind of task (RoutineTask), which has no subtasks.
 
 /**
  * A smaller task under a stage task. One level only: a subtask never has subtasks of its own.
@@ -289,12 +402,12 @@ function journeyProgress(p) {
  */
 
 /**
- * A task on a routine day instance (copied from its template). Not a StageTask: it has its own
- * percent of the routine's flask and no subtasks.
+ * A task on a routine day instance (copied from its template). Not a StageTask: it has no
+ * subtasks. Each task is an equal share of the routine's flask (`taskProgress`).
  * @typedef {object} RoutineTask
  * @property {string} id
  * @property {string} name
- * @property {number} percent   > 0 and ≤ 100; a routine's percents total ≤ 100
+ * @property {number} [percent]  only on older days; ignored now
  * @property {boolean} done
  * @property {string|null} [doneAt]  absent until first ticked
  */
@@ -361,10 +474,12 @@ function stagesFromBody(list, existing = []) {
   return { stages };
 }
 
-// Progress of a task-driven project: sum of finished tasks, or 100 once marked complete.
+// Progress of a routine day: every task is an equal share, so done / count × 100.
+// (`completed` is only set on older days, from the removed "All tasks done" button.)
 function taskProgress(p) {
   if (p.completed) return 100;
-  return round1(Math.min(100, p.tasks.filter((t) => t.done).reduce((s, t) => s + t.percent, 0)));
+  if (!p.tasks.length) return 0;
+  return round1((p.tasks.filter((t) => t.done).length / p.tasks.length) * 100);
 }
 
 function recordTaskProgress(p, note, kind) {
@@ -372,77 +487,6 @@ function recordTaskProgress(p, note, kind) {
   const delta = round1(next - p.progress);
   p.progress = next;
   p.history.push({ at: now(), value: next, delta, note, kind });
-}
-
-// ---------- racing the clock (routines with a time limit) ----------
-// A timed routine day carries timer: { minutes, startedAt, endsAt, result, finishedAt }.
-// result is null while it's undecided, then 'beat' (every task ticked before endsAt) or
-// 'missed' (endsAt passed first). A 'missed' never changes; a 'beat' goes back to undecided if a
-// task is unticked, with the clock resuming where it stopped (resumeClock).
-const allTasksDone = (p) => p.tasks.every((t) => t.done);
-const pad2 = (n) => String(n).padStart(2, '0');
-function clockText(ms) {
-  const s = Math.round(Math.abs(ms) / 1000);
-  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
-  return h ? `${h}:${pad2(m)}:${pad2(s % 60)}` : `${m}:${pad2(s % 60)}`;
-}
-
-function startClock(p) {
-  const t = now();
-  p.timer.startedAt = t;
-  p.timer.endsAt = new Date(Date.parse(t) + p.timer.minutes * 60000).toISOString();
-  p.history.push({ at: t, value: p.progress, delta: 0, note: `Clock started · ${p.timer.minutes} min to tick every task`, kind: 'timer' });
-}
-
-// The deadline passed before every task was ticked: settle it as missed, logged at the deadline
-function settleTimer(p) {
-  const tm = p.timer;
-  if (!tm || !tm.endsAt || tm.result || Date.now() < Date.parse(tm.endsAt)) return false;
-  tm.result = 'missed';
-  const last = p.history[p.history.length - 1];
-  const at = last && last.at > tm.endsAt ? last.at : tm.endsAt;
-  p.history.push({ at, value: p.progress, delta: 0, note: `Time's up · the ${tm.minutes}-minute clock ran out`, kind: 'timer' });
-  return true;
-}
-
-// Settle every race whose time ran out, so the result is there even if the app was closed
-function settleTimers() {
-  let changed = false;
-  for (const p of db.projects) if (settleTimer(p)) changed = true;
-  return changed;
-}
-
-// After a tick: the last task done in time beats the clock; done after it ran out is noted too
-function checkFinish(p) {
-  const tm = p.timer;
-  if (!tm || !tm.startedAt || tm.finishedAt || !allTasksDone(p)) return;
-  const t = now();
-  tm.finishedAt = t;
-  const left = Date.parse(tm.endsAt) - Date.parse(t);
-  if (!tm.result) tm.result = 'beat';
-  p.history.push({
-    at: t, value: p.progress, delta: 0, kind: 'timer',
-    note: tm.result === 'beat' ? `Beat the clock · ${clockText(left)} to spare` : `Every task done · ${clockText(left)} after the clock ran out`,
-  });
-}
-
-// After an untick on a finished race: the clock picks up where it stopped. It was paused from
-// finishedAt until now, so the deadline moves on by that much, keeping the time already used.
-// A 'beat' goes back to undecided (and can be beaten again, or missed); a 'missed' stays missed,
-// and its lateness carries on from where it stopped.
-function resumeClock(p) {
-  const tm = p.timer;
-  if (!tm || !tm.finishedAt || allTasksDone(p)) return;
-  const t = now();
-  const paused = Math.max(0, Date.parse(t) - Date.parse(tm.finishedAt));
-  tm.endsAt = new Date(Date.parse(tm.endsAt) + paused).toISOString();
-  tm.finishedAt = null;
-  if (tm.result === 'beat') tm.result = null;
-  const left = Date.parse(tm.endsAt) - Date.parse(t);
-  p.history.push({
-    at: t, value: p.progress, delta: 0, kind: 'timer',
-    note: tm.result ? `Clock running again · ${clockText(left)} late` : `Clock running again · ${clockText(left)} left`,
-  });
 }
 
 function send(res, status, body) {
@@ -482,7 +526,6 @@ function cleanNote(note) {
 async function handleApi(req, res, url) {
   const parts = url.pathname.split('/').filter(Boolean); // ['api','projects',id?,...]
   const method = req.method;
-  if (settleTimers()) await saveDb();
 
   // /api/templates — routines, stored in data/templates.json
   if (parts[1] === 'templates') {
@@ -492,7 +535,7 @@ async function handleApi(req, res, url) {
 
     if (parts.length === 2 && method === 'GET') return send(res, 200, templates);
 
-    // POST /api/templates {name, tasks: [{name, percent}]} — add a routine from the app
+    // POST /api/templates {name, tasks: [{name}]} — add a routine from the app
     if (parts.length === 2 && method === 'POST') {
       const input = routineFromBody(await readBody(req));
       if (input.error) return send(res, 400, input);
@@ -523,16 +566,35 @@ async function handleApi(req, res, url) {
         if (i < 0) return GONE;
         if (!input) { list.splice(i, 1); return { ok: true }; }
         if (nameTaken(list, input.name, tid)) return { error: `You already have a routine called “${input.name}”.` };
-        const { name: _n, minutes: _m, worth: _w, tasks: _t, ...extra } = list[i]; // keeps any extra hand-written fields
+        const { name: _n, minutes: _m, worth: _w, bonusBy: _b, tasks: _t, ...extra } = list[i]; // keeps any extra hand-written fields
         list[i] = { id: tid, ...extra, ...templateFields(input) };
         return { id: tid, ...templateFields(input), worth: input.worth };
       });
       if (result.error) return send(res, result.status || 400, { error: result.error });
-      // a new worth also counts for today's day (the app sends its local date), unless it's archived
+      // a new worth or bonus time also counts for today's day (the app sends its local date), unless it's archived
       const day = input && typeof body.date === 'string' &&
         db.projects.find((p) => p.templateId === tid && p.date === body.date && !p.archived);
-      if (day && day.worth !== input.worth) { day.worth = input.worth; await saveDb(); }
+      if (day && (day.worth !== input.worth || (day.bonusBy || null) !== input.bonusBy)) {
+        day.worth = input.worth;
+        if (input.bonusBy) day.bonusBy = input.bonusBy; else delete day.bonusBy;
+        await saveDb();
+      }
       return send(res, 200, result);
+    }
+
+    // POST /api/templates/:id/move {to} — drop the routine at place `to` in the Routines menu (the order
+    // of templates.json). Returns every routine in its new order.
+    if (parts.length === 4 && parts[3] === 'move' && method === 'POST') {
+      const body = await readBody(req);
+      const result = await editTemplatesFile((list) => {
+        const item = list.find((t) => rawTemplateId(t) === tid);
+        if (!item) return { error: 'That routine is no longer in templates.json.', status: 404 };
+        const moved = moveInList(list, item, body);
+        if (moved === null) return { error: 'A routine moves to a place in the Routines menu.' };
+        return { ok: true };
+      });
+      if (result.error) return send(res, result.status || 400, { error: result.error });
+      return send(res, 200, await loadTemplates());
     }
 
     // /api/templates/:id/start {date: 'YYYY-MM-DD'} — today's instance (one per template per day)
@@ -555,12 +617,10 @@ async function handleApi(req, res, url) {
         progress: 0,
         templateId: template.id,
         date,
-        tasks: template.tasks.map((k, i) => ({ id: `t${i + 1}`, name: k.name, percent: k.percent, done: false })),
-        completed: false,
+        tasks: template.tasks.map((k, i) => ({ id: `t${i + 1}`, name: k.name, done: false })),
         archived: false,
         worth: template.worth ?? 100,
-        // racing the clock: it starts on "Start the clock" or the first tick (see startClock)
-        ...(template.minutes && { timer: { minutes: template.minutes, startedAt: null, endsAt: null, result: null, finishedAt: null } }),
+        ...(template.bonusBy && { bonusBy: template.bonusBy }),
         history: [{ at: t, value: 0, delta: 0, note: 'Routine started', kind: 'start' }],
       };
       db.projects.push(project);
@@ -590,6 +650,28 @@ async function handleApi(req, res, url) {
       await saveDb();
       return send(res, 201, { picks, spends: db.grove.spends });
     }
+    // POST /api/grove/spends/:id/pause {paused} — bank (pause) or relight (resume) a burning fire.
+    // While paused the spend carries pausedAt; resuming pushes endsAt later by the time it sat paused.
+    if (parts.length === 5 && parts[2] === 'spends' && parts[4] === 'pause' && method === 'POST') {
+      const body = await readBody(req);
+      const s = spends.find((x) => x.id === parts[3]);
+      if (!s) return send(res, 404, { error: 'That fire is gone. Refresh to see your campfire.' });
+      if (typeof body.paused !== 'boolean') return send(res, 400, { error: 'Say whether to pause or resume the fire.' });
+      const t = now();
+      if (body.paused) {
+        if (s.pausedAt) return send(res, 200, { picks, spends });
+        if (Date.parse(s.endsAt) <= Date.parse(t)) return send(res, 400, { error: 'That fire already burned down.' });
+        s.pausedAt = t;
+      } else {
+        if (!s.pausedAt) return send(res, 200, { picks, spends });
+        const idle = Date.parse(t) - Date.parse(s.pausedAt);
+        s.endsAt = new Date(Date.parse(s.endsAt) + idle).toISOString();
+        s.pausedMs = (s.pausedMs || 0) + idle;
+        delete s.pausedAt;
+      }
+      await saveDb();
+      return send(res, 200, { picks, spends });
+    }
     // POST /api/grove/picks {type, slot} — lock in the type of the next token. Picks are never changed.
     if (parts.length === 3 && parts[2] === 'picks' && method === 'POST') {
       const body = await readBody(req);
@@ -600,6 +682,240 @@ async function handleApi(req, res, url) {
       return send(res, 201, { picks, spends });
     }
     return send(res, 404, { error: 'Not found' });
+  }
+
+  // /api/plan/:date — the Today board for one local day. Pins (db.plans) and things cleared off the
+  // board for that day (db.hidden), both absent on older files. Both are lists of keys pointing at
+  // existing things (todo:<id>, area:<id>, routine:<templateId>, journey:<id>); stale ones are skipped
+  // by the app. A new day starts with nothing hidden. The day planner (db.slots, also absent on older
+  // files) puts things on the day's timeline: { "<key>": [starts] }, each start a half hour from 0 to
+  // 23.5 (9.5 = 9:30) and each block 30 minutes long. Older days hold whole hours, which are read as
+  // the :00 half, or a single number per key, which is read as a one-block list.
+  if (parts[1] === 'plan') {
+    const date = parts[2] ? decodeURIComponent(parts[2]) : '';
+    if (parts.length !== 3 || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return send(res, 400, { error: 'A day (YYYY-MM-DD) is needed for the plan.' });
+    for (const k of ['plans', 'hidden', 'slots']) if (!db[k] || typeof db[k] !== 'object' || Array.isArray(db[k])) db[k] = {};
+    const slotHours = (h) => [...new Set([h].flat())].sort((a, b) => a - b);
+    const hourLists = (map) => Object.fromEntries(Object.entries(map).map(([k, h]) => [k, slotHours(h)]));
+    const day = () => ({ date, pins: db.plans[date] || [], hidden: db.hidden[date] || [], slots: hourLists(db.slots[date] || {}) });
+    if (method === 'GET') return send(res, 200, day());
+    // PUT /api/plan/:date {pins?, hidden?, slots?} — replace that day's pins (in order), hidden list and/or timeline
+    if (method === 'PUT') {
+      const body = await readBody(req);
+      const okKey = (k) => typeof k === 'string' && k && k.length <= MAX_PIN_LEN;
+      const keyList = (v) => Array.isArray(v) && v.every(okKey);
+      const slotMap = (v) => v && typeof v === 'object' && !Array.isArray(v)
+        && Object.entries(v).every(([k, h]) => {
+          const hours = [h].flat();
+          return okKey(k) && hours.length > 0 && hours.every((x) => Number.isInteger(x * 2) && x >= 0 && x <= 23.5);
+        });
+      if (body.pins === undefined && body.hidden === undefined && body.slots === undefined) return send(res, 400, { error: 'Send the pins, the hidden list or the timeline to save.' });
+      if (body.pins !== undefined && !keyList(body.pins)) return send(res, 400, { error: 'The plan should be a list of pinned items.' });
+      if (body.hidden !== undefined && !keyList(body.hidden)) return send(res, 400, { error: 'The hidden things should be a list.' });
+      if (body.slots !== undefined && !slotMap(body.slots)) return send(res, 400, { error: 'Each block on the timeline needs to start on the hour or half hour, from 0 to 23.5.' });
+      const pins = body.pins !== undefined ? [...new Set(body.pins)] : null;
+      const hidden = body.hidden !== undefined ? [...new Set(body.hidden)] : null;
+      const slots = body.slots !== undefined ? hourLists(body.slots) : null;
+      if (pins && pins.length > MAX_PINS) return send(res, 400, { error: `A day can hold up to ${MAX_PINS} pinned things. Unpin some first.` });
+      if (hidden && hidden.length > MAX_HIDDEN) return send(res, 400, { error: `Up to ${MAX_HIDDEN} things can be cleared off one day. Bring some back first.` });
+      if (slots && Object.values(slots).flat().length > MAX_PINS) return send(res, 400, { error: `A day's timeline can hold up to ${MAX_PINS} blocks. Take some off first.` });
+      if (pins) { if (pins.length) db.plans[date] = pins; else delete db.plans[date]; }
+      if (hidden) { if (hidden.length) db.hidden[date] = hidden; else delete db.hidden[date]; }
+      if (slots) { if (Object.keys(slots).length) db.slots[date] = { ...slots }; else delete db.slots[date]; }
+      await saveDb();
+      return send(res, 200, day());
+    }
+    return send(res, 404, { error: 'Not found' });
+  }
+
+  // /api/todos — the todo list. It always exists and can't be deleted; single todos can be removed
+  // only while open (a ticked one is part of the Grove). Every write returns the whole list.
+  if (parts[1] === 'todos') {
+    if (!Array.isArray(db.todos)) db.todos = [];
+    const todos = db.todos;
+    const todoId = parts[2] ? decodeURIComponent(parts[2]) : null;
+    if (parts.length === 2 && method === 'GET') return send(res, 200, todos);
+    // POST /api/todos {name, worth?} — add a todo
+    if (parts.length === 2 && method === 'POST') {
+      const body = await readBody(req);
+      const name = cleanTaskName(body.name).slice(0, MAX_TODO_CHARS);
+      if (!name) return send(res, 400, { error: 'Write what needs doing first.' });
+      const w = parseTodoWorth(body.worth);
+      if (w.error) return send(res, 400, { error: `A todo is worth ${TODO_WORTH_MIN} to ${TODO_WORTH_MAX}% of the Grove bar.` });
+      todos.push({ id: crypto.randomUUID(), name, worth: w.worth, createdAt: now(), done: false, doneAt: null });
+      await saveDb();
+      return send(res, 201, todos);
+    }
+    const todo = todoId && todos.find((t) => t.id === todoId);
+    if (parts.length === 3 && !todo) return send(res, 404, { error: 'That todo is gone. Refresh to see your list.' });
+    // POST /api/todos/:id {done} — tick (moves it to the archive) or untick (back on the list)
+    if (parts.length === 3 && method === 'POST') {
+      const done = (await readBody(req)).done === true;
+      if (todo.done !== done) {
+        todo.done = done;
+        todo.doneAt = done ? now() : null;
+        await saveDb();
+      }
+      return send(res, 200, todos);
+    }
+    // PATCH /api/todos/:id {name?, worth?} — rename and/or re-worth (open or ticked; dates stay)
+    if (parts.length === 3 && method === 'PATCH') {
+      const body = await readBody(req);
+      let name = todo.name, worth = todo.worth;
+      if (body.name !== undefined) {
+        name = cleanTaskName(body.name).slice(0, MAX_TODO_CHARS);
+        if (!name) return send(res, 400, { error: 'A todo needs a name. Remove it instead if it’s not needed.' });
+      }
+      if (body.worth !== undefined) {
+        const w = parseTodoWorth(body.worth);
+        if (w.error) return send(res, 400, { error: `A todo is worth ${TODO_WORTH_MIN} to ${TODO_WORTH_MAX}% of the Grove bar.` });
+        worth = w.worth;
+      }
+      if (todo.name !== name || todo.worth !== worth) {
+        todo.name = name;
+        todo.worth = worth;
+        await saveDb();
+      }
+      return send(res, 200, todos);
+    }
+    // POST /api/todos/:id/move {to} — drop an open todo at place `to` among the open ones.
+    // Ticked todos keep their places (the Archive is sorted by when they were ticked).
+    if (parts.length === 4 && parts[3] === 'move' && method === 'POST') {
+      if (!todo) return send(res, 404, { error: 'That todo is gone. Refresh to see your list.' });
+      if (todo.done) return send(res, 400, { error: 'Finished todos stay in the order you ticked them. Untick it first to move it.' });
+      const moved = moveAmong(todos, (t) => !t.done, todo, await readBody(req));
+      if (moved === null) return send(res, 400, { error: 'A todo moves to a place in your list.' });
+      if (moved) await saveDb();
+      return send(res, 200, todos);
+    }
+    // DELETE /api/todos/:id — remove an open todo
+    if (parts.length === 3 && method === 'DELETE') {
+      if (todo.done) return send(res, 400, { error: 'Finished todos stay in the archive. Untick it first to remove it.' });
+      todos.splice(todos.indexOf(todo), 1);
+      await saveDb();
+      return send(res, 200, todos);
+    }
+    return send(res, 404, { error: 'Not found' });
+  }
+
+  // /api/areas — life areas in the Clearing. Every write returns the whole list.
+  if (parts[1] === 'areas') {
+    if (!Array.isArray(db.areas)) db.areas = [];
+    const areas = db.areas;
+    const areaId = parts[2] ? decodeURIComponent(parts[2]) : null;
+    const nameTaken = (name, except) => areas.some((a) => a.id !== except && a.name.toLowerCase() === name.toLowerCase());
+    if (parts.length === 2 && method === 'GET') return send(res, 200, areas);
+    // POST /api/areas {name, emoji?, every, worth?} — plant a new area
+    if (parts.length === 2 && method === 'POST') {
+      const body = await readBody(req);
+      const name = cleanName(body.name);
+      if (!name) return send(res, 400, { error: 'Give this part of your life a name first.' });
+      if (nameTaken(name)) return send(res, 400, { error: `“${name}” already grows in your Clearing.` });
+      const e = parseEvery(body.every);
+      if (e.error) return send(res, 400, { error: `Choose how often to tend it: every 1 to ${AREA_EVERY_MAX} days.` });
+      const w = parseAreaWorth(body.worth);
+      if (w.error) return send(res, 400, { error: `A tend is worth ${AREA_WORTH_MIN} to ${AREA_WORTH_MAX}% of the Grove bar.` });
+      areas.push({ id: crypto.randomUUID(), name, emoji: cleanEmoji(body.emoji), every: e.every, worth: w.worth, createdAt: now(), tends: [] });
+      await saveDb();
+      return send(res, 201, areas);
+    }
+    const area = areaId && areas.find((a) => a.id === areaId);
+    if (parts.length >= 3 && !area) return send(res, 404, { error: 'That area is gone from your Clearing. Refresh to see it.' });
+    if (!Array.isArray(area?.tends) && area) area.tends = [];
+    // PATCH /api/areas/:id {name?, emoji?, every?, worth?} — edit; past tends keep the worth they had
+    if (parts.length === 3 && method === 'PATCH') {
+      const body = await readBody(req);
+      const next = {};
+      if (body.name !== undefined) {
+        next.name = cleanName(body.name);
+        if (!next.name) return send(res, 400, { error: 'An area needs a name. Remove it instead if it’s not needed.' });
+        if (nameTaken(next.name, area.id)) return send(res, 400, { error: `“${next.name}” already grows in your Clearing.` });
+      }
+      if (body.emoji !== undefined) next.emoji = cleanEmoji(body.emoji);
+      if (body.every !== undefined) {
+        const e = parseEvery(body.every);
+        if (e.error) return send(res, 400, { error: `Choose how often to tend it: every 1 to ${AREA_EVERY_MAX} days.` });
+        next.every = e.every;
+      }
+      if (body.worth !== undefined) {
+        const w = parseAreaWorth(body.worth);
+        if (w.error) return send(res, 400, { error: `A tend is worth ${AREA_WORTH_MIN} to ${AREA_WORTH_MAX}% of the Grove bar.` });
+        next.worth = w.worth;
+      }
+      Object.assign(area, next);
+      await saveDb();
+      return send(res, 200, areas);
+    }
+    // DELETE /api/areas/:id — uproot it; its tends leave the Grove, like a deleted tracker
+    if (parts.length === 3 && method === 'DELETE') {
+      areas.splice(areas.indexOf(area), 1);
+      await saveDb();
+      return send(res, 200, areas);
+    }
+    // POST /api/areas/:id/tends {note?} — tend it now. The tend keeps the worth and levels it was given.
+    if (parts.length === 4 && parts[3] === 'tends' && method === 'POST') {
+      const note = cleanNote((await readBody(req)).note);
+      area.tends.push({ id: crypto.randomUUID(), at: now(), note, worth: area.worth ?? AREA_WORTH_DEFAULT, levels: TEND_LEVELS });
+      await saveDb();
+      return send(res, 201, areas);
+    }
+    // DELETE /api/areas/:id/tends/:tid — take back a tend (a misclick)
+    if (parts.length === 5 && parts[3] === 'tends' && method === 'DELETE') {
+      const tid = decodeURIComponent(parts[4]);
+      const i = area.tends.findIndex((t) => t.id === tid);
+      if (i < 0) return send(res, 404, { error: 'That tend was already taken back.' });
+      area.tends.splice(i, 1);
+      await saveDb();
+      return send(res, 200, areas);
+    }
+    return send(res, 404, { error: 'Not found' });
+  }
+
+  // /api/journal — notebook pages, stored in data/journal.json
+  if (parts[1] === 'journal') {
+    const pages = journal.pages;
+    if (parts.length === 2 && method === 'GET') return send(res, 200, pages);
+    // POST /api/journal {title} — start a new page
+    if (parts.length === 2 && method === 'POST') {
+      const title = cleanName((await readBody(req)).title);
+      if (!title) return send(res, 400, { error: 'Give your page a name.' });
+      if (pages.length >= MAX_PAGES) return send(res, 400, { error: `The notebook holds up to ${MAX_PAGES} pages. Delete a few to make room.` });
+      const t = now();
+      const page = { id: crypto.randomUUID(), title, body: '', createdAt: t, updatedAt: t };
+      pages.push(page);
+      await saveJournal();
+      return send(res, 201, page);
+    }
+    const page = parts.length === 3 && pages.find((pg) => pg.id === parts[2]);
+    if (!page) return send(res, 404, { error: 'That page is no longer in your notebook.' });
+    // PATCH /api/journal/:id {title?, body?, highlights?} — rename and/or save the writing
+    if (method === 'PATCH') {
+      const body = await readBody(req);
+      const rawMarks = body.highlights !== undefined ? body.highlights : page.highlights;
+      const textLength = typeof body.body === 'string' ? body.body.length : page.body.length;
+      const marks = rawMarks === undefined ? undefined : cleanHighlights(rawMarks, textLength);
+      if (marks === null) return send(res, 400, { error: `Those highlights couldn't be saved. A page holds up to ${MAX_HIGHLIGHTS.toLocaleString()}.` });
+      if (body.title !== undefined) {
+        const title = cleanName(body.title);
+        if (!title) return send(res, 400, { error: 'A page needs a name.' });
+        page.title = title;
+      }
+      if (body.body !== undefined) {
+        if (typeof body.body !== 'string') return send(res, 400, { error: 'Page text must be text.' });
+        if (body.body.length > MAX_PAGE_CHARS) return send(res, 400, { error: `A page holds up to ${MAX_PAGE_CHARS.toLocaleString()} characters. Start a new page to keep writing.` });
+        page.body = body.body;
+      }
+      if (marks !== undefined) page.highlights = marks;
+      page.updatedAt = now();
+      await saveJournal();
+      return send(res, 200, page);
+    }
+    if (method === 'DELETE') {
+      pages.splice(pages.indexOf(page), 1);
+      await saveJournal();
+      return send(res, 200, { ok: true });
+    }
+    return send(res, 405, { error: 'Method not allowed' });
   }
 
   if (parts[1] !== 'projects') return send(res, 404, { error: 'Not found' });
@@ -654,6 +970,17 @@ async function handleApi(req, res, url) {
     return send(res, 405, { error: 'Method not allowed' });
   }
 
+  // POST /api/projects/:id/move {to} — drop the journey at place `to` in the Journeys menu (the unarchived
+  // journeys). Everything else keeps its place in the file. Only the order changes (it's saved).
+  if (parts[3] === 'move' && parts.length === 4 && method === 'POST') {
+    if (project.archived) return send(res, 400, { error: 'Archived journeys aren’t in the Journeys menu. Restore it first.' });
+    if (!project.stages) return send(res, 400, { error: 'Only journeys can be moved here. Routines move in the Routines menu.' });
+    const moved = moveAmong(db.projects, (p) => p.stages && !p.archived, project, await readBody(req));
+    if (moved === null) return send(res, 400, { error: 'A journey moves to a place in the Journeys menu.' });
+    if (moved) await saveDb();
+    return send(res, 200, { ok: true });
+  }
+
   // /api/projects/:id/archive {archived: true|false}
   if (parts[3] === 'archive' && parts.length === 4 && method === 'POST') {
     const body = await readBody(req);
@@ -673,34 +1000,10 @@ async function handleApi(req, res, url) {
     const body = await readBody(req);
     const done = body.done !== false;
     if (task.done === done) return send(res, 200, project);
-    if (done && project.timer && !project.timer.startedAt) startClock(project); // the first tick starts the race
     task.done = done;
     task.doneAt = done ? now() : null;
-    if (!done) project.completed = false; // un-ticking a task takes the potion back off 100
+    if (!done && project.completed) project.completed = false; // older days: un-ticking takes the potion back off 100
     recordTaskProgress(project, done ? task.name : `Unchecked: ${task.name}`, 'task');
-    if (done) checkFinish(project);
-    else resumeClock(project); // unticking a finished race starts the clock again
-    await saveDb();
-    return send(res, 200, project);
-  }
-
-  // /api/projects/:id/timer — start racing the clock on a timed routine day
-  if (parts[3] === 'timer' && parts.length === 4 && method === 'POST') {
-    if (!project.timer) return send(res, 400, { error: 'This routine has no clock to race. Give the routine a time limit with ✎ in the Routines menu.' });
-    if (project.timer.startedAt) return send(res, 200, project);
-    if (allTasksDone(project)) return send(res, 400, { error: 'Every task is already done, so there is nothing left to race.' });
-    startClock(project);
-    await saveDb();
-    return send(res, 200, project);
-  }
-
-  // /api/projects/:id/complete — all tasks done, fill the rest of the potion
-  if (parts[3] === 'complete' && parts.length === 4 && method === 'POST') {
-    if (!project.tasks) return send(res, 400, { error: 'This tracker has no tasks.' });
-    if (!project.tasks.every((t) => t.done)) return send(res, 400, { error: 'Finish every task first.' });
-    if (project.completed) return send(res, 200, project);
-    project.completed = true;
-    recordTaskProgress(project, 'All tasks done', 'complete');
     await saveDb();
     return send(res, 200, project);
   }
@@ -737,6 +1040,15 @@ async function handleApi(req, res, url) {
     if (!stage) return send(res, 404, { error: 'That stage is no longer in this journey.' });
     const hasTasks = !!(stage.tasks && stage.tasks.length);
 
+    // POST .../move {by} or {to} — shift the stage one place up (-1) or down (1), or drop it at place `to`.
+    // Only the order changes (it's saved); overall progress is a sum, so it and the history are untouched.
+    if (parts[5] === 'move' && parts.length === 6 && method === 'POST') {
+      const moved = moveInList(project.stages, stage, await readBody(req));
+      if (moved === null) return send(res, 400, { error: 'A stage moves one place up or down, or to a place in the list.' });
+      if (moved) await saveDb();
+      return send(res, 200, project);
+    }
+
     // POST .../progress {value, note} — fill a stage by hand (only while it has no tasks)
     if (parts[5] === 'progress' && parts.length === 6 && method === 'POST') {
       if (hasTasks) return send(res, 400, { error: `“${stage.name}” fills up from its tasks. Tick them off instead.` });
@@ -767,7 +1079,8 @@ async function handleApi(req, res, url) {
       return send(res, 201, project);
     }
 
-    // POST .../tasks/:taskId/move {by} and .../subtasks/:subId/move {by} — shift one place up (-1) or down (1).
+    // POST .../tasks/:taskId/move and .../subtasks/:subId/move, {by} or {to} — shift one place up (-1)
+    // or down (1), or drop at place `to` (hold-and-drag in the app).
     // Only the order changes (it's saved), so progress and history are untouched.
     if (parts[5] === 'tasks' && method === 'POST' &&
         ((parts.length === 8 && parts[7] === 'move') || (parts.length === 10 && parts[7] === 'subtasks' && parts[9] === 'move'))) {
@@ -776,14 +1089,9 @@ async function handleApi(req, res, url) {
       const list = parts.length === 8 ? stage.tasks : task.subtasks;
       const item = parts.length === 8 ? task : list && list.find((u) => u.id === parts[8]);
       if (!item) return send(res, 404, { error: 'That smaller task is no longer there.' });
-      const by = Number((await readBody(req)).by);
-      if (by !== -1 && by !== 1) return send(res, 400, { error: 'A task moves one place up or down.' });
-      const from = list.indexOf(item);
-      const to = from + by;
-      if (to < 0 || to >= list.length) return send(res, 200, project); // already at the top / bottom
-      list.splice(from, 1);
-      list.splice(to, 0, item);
-      await saveDb();
+      const moved = moveInList(list, item, await readBody(req));
+      if (moved === null) return send(res, 400, { error: 'A task moves one place up or down, or to a place in the list.' });
+      if (moved) await saveDb();
       return send(res, 200, project);
     }
 
@@ -974,5 +1282,6 @@ if (migrateGrove()) {
 server.listen(PORT, HOST, () => {
   console.log(`\n  🌲 Grove is growing at  http://localhost:${PORT}`);
   console.log(`     Data file: ${DATA_FILE}`);
-  console.log(`     Routines:  ${TEMPLATES_FILE}\n`);
+  console.log(`     Routines:  ${TEMPLATES_FILE}`);
+  console.log(`     Journal:   ${JOURNAL_FILE}\n`);
 });

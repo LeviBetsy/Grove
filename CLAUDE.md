@@ -32,12 +32,13 @@ GROVE_DATA_DIR=/some/dir npm start  # keep the data files somewhere else
 | Path | Role |
 | --- | --- |
 | `server.js` | The whole backend: an `http` server, a JSON API, static file serving and persistence |
-| `public/index.html` | Page markup: topbar (Grove logo button `#groveBtn`, tabs, Routines menu, Archive menu, ＋ Plant button), stage (plant view + project view with stage bars `#legs`), trail section `#trail` (the Trail log; there is no chart or stats panel, removed on purpose), editor sheet `<dialog id="sheet">` |
-| `public/app.js` | All frontend logic: forest backdrop (with a 20-minute day/night cycle: `skyAt`/`tickSky` set CSS variables on `.forest`, and on the pop-out's copy), `Flask` class (SVG potion + hero animation), state, rendering, actions, event wiring |
+| `public/index.html` | Page markup: topbar (Grove logo button `#groveBtn`, `#todoBtn` and `#clearingBtn` signs, tabs, Routines menu, Archive menu, ＋ Plant button), stage (plant view + project view with stage bars `#legs`), trail section `#trail` (the Trail log; there is no chart or stats panel, removed on purpose), editor sheet `<dialog id="sheet">` |
+| `public/app.js` | All frontend logic: forest backdrop (with a 20-minute day/night cycle: `skyAt`/`tickSky` set CSS variables on `.forest`; rain: each 10-minute wall-clock slot has a seeded 20% roll, never two slots in a row, `rainsIn`/`tickRain` toggle `.raining` on `.forest` for the `.rain-veil` grey and the `#rain` drops, which are one canvas drawn at about 30 fps by `drawRain` and only while it rains or fades out (`startRain`/`stopRain`); don't go back to an element per drop, it lagged the UI), `Flask` class (SVG potion + hero animation), state, rendering, actions, event wiring |
 | `public/sprite.js` | Pixel-art hero drawn from character grids (`HEAD`, `BODY`, `LEGS`) and a `PALETTE` |
 | `public/style.css` | Forest/night theme |
 | `data/projects.json` | **My real data.** All trackers and their history |
 | `data/templates.json` | Routine definitions, edited in the app or by hand |
+| `data/journal.json` | **My real notebook pages** (created on the first page) |
 
 ## Two kinds of tracker
 
@@ -56,32 +57,28 @@ New trackers are planted from the **plant view** (`#empty`): shown when nothing 
 because nothing exists yet or via the topbar **＋ Plant** button (`openPlantView`, which remembers
 `plantReturnId` for "← Back"/Esc). It has Journey / Routine cards (`plantKind`) and a name
 form. Both open the **editor sheet** (`#sheet`,
-`openSheet(mode, { item, name })`). The sheet edits name + percent rows; `EDITORS` in `app.js` holds
-the wording and rules per mode (routine: total ≤ 100; journey: total exactly 100).
+`openSheet(mode, { item, name })`). The sheet edits rows; `EDITORS` in `app.js` holds
+the wording and rules per mode (routine: names only, `pct: false`; journey: name + share, total exactly 100).
 
 1. **Routine instance.** Created from a template in `data/templates.json`, one per template per
    **local calendar day** (`date: "YYYY-MM-DD"`). It is named like `Bedtime Nov 15` and carries
-   `templateId`, `date`, `tasks: [{ id, name, percent, done, doneAt }]` and `completed`. Progress
-   is **derived from tasks**: the sum of `percent` for done tasks, capped at 100, or 100 once
-   `completed` is set. "All tasks done" sets `completed` and fills the remainder. Manual controls,
-   undo and `/progress` are rejected for these.
+   `templateId`, `date` and `tasks: [{ id, name, done, doneAt }]`. Progress is **derived from
+   tasks**, every task an equal share: `done / count × 100` (`taskProgress`). There is no per-task
+   percent any more (it was removed on purpose; older days and hand-written templates may still
+   carry `percent`, which is ignored), and no "All tasks done" button or `/complete` endpoint. Older
+   days may have `completed: true`, which still counts as 100 until a task is unticked. Manual
+   controls, undo and `/progress` are rejected for these.
 
-   **Racing the clock.** A template may carry `minutes` (whole, 1–720, `parseMinutes`). Its day
-   instances then get `timer: { minutes, startedAt, endsAt, result, finishedAt }` (absent on untimed
-   routines and older records). The clock starts via `POST .../timer` or the first tick
-   (`startClock`). The server decides `result`: `'beat'` when the last task is ticked before `endsAt`
-   (`checkFinish`), `'missed'` once `endsAt` passes (`settleTimers()` runs at the top of every API
-   request, so it's settled even if the app was closed). `'missed'` never changes. Unticking a task on a
-   finished day (`resumeClock`) clears `finishedAt`, pushes `endsAt` on by the time it sat finished
-   (so time already used still counts), and turns `'beat'` back to `null`. These log
-   `kind: "timer"` history entries. The UI (`renderRace`, `raceLabel`) only displays it, and at 0:00
-   re-fetches (`settleClock`) to pick up the server's verdict. A time's-up alarm (`scheduleAlarms`,
-   run from `renderTabs`, keeps one timeout per running race keyed `id@endsAt`; `ringAlarm` plays a
-   Web Audio chime via `playAlarm` and, if the tab is hidden, shows a `Notification`) rings once per deadline.
-   A `'missed'` day loses Grove worth: one step at the deadline, then one per full 15 min late (to
-   `finishedAt`, or now while unfinished): five even steps from its worth down to 10% at 60 min (`worthOf` in `app.js`; the stored
-   `worth` is `baseWorth`). Client-side and derived, like the rest of the Grove; a 30 s interval
-   re-renders while a late day is still withering.
+   **Early bonus.** A template may carry `bonusBy: "HH:MM"` (local time, `parseBonusBy` in `server.js`;
+   the sheet's `#sheetBonus`, routines only), copied to each day instance at start (and to today's
+   instance on `PUT` with `date`, like `worth`). It is **never stored as earned**: `bonusState` in `app.js`
+   compares the last task's `doneAt` (`finishedAt`) with `date` + `bonusBy`; when earned, `bonusPct` =
+   30% of progress (`BONUS_RATE`) is added in `groveShare`, which `groveTotal` sums, and `groveTimeline`
+   logs it at `finishedAt`. The flask itself stays at 100.
+
+   Routines have no time limit (racing the clock was removed on purpose). Older templates may still
+   carry `minutes` and older days `timer`, which are ignored; old `kind: "timer"` history entries
+   still show in the Trail log.
 2. **Journey.** A goal split into named stages: `stages: [{ id: "s1", name, share, progress }]`.
    Shares must add up to **exactly 100** (enforced by `stagesFromBody()` on the server and the
    sheet in the UI). Overall `progress` is **derived**: `sum(share × stage progress / 100)`
@@ -103,6 +100,10 @@ the wording and rules per mode (routine: total ≤ 100; journey: total exactly 1
    input (`addingTaskFor`), and only the selected stage's tasks render (`stageTasksHtml`), and only
    while it's expanded: stages start collapsed; `pickStage` selects + expands an unselected stage
    and toggles `expandedStages` (session only) on the selected one; the ＋ always expands.
+   Stages, tasks and smaller tasks reorder with hover ↑/↓ arrows (`{ by }`) or hold-and-drag
+   (`armHold` → `beginReorder`/`dragReorder`/`endReorder`, then `dropStage`/`dropTask` send `{ to }`,
+   optimistic). Because of the hold, stage picking runs on click, not pointerdown; `renderLegs` is a
+   no-op while `reorder` is active.
 
    **Smaller tasks (subtasks).** A stage task may carry `subtasks: [{ id: "u1", name, done, doneAt }]`
    (absent when it has none). **One level only, by design: do not add deeper nesting.** A task's
@@ -146,6 +147,80 @@ grown per type minus spent per type, plus unchosen ones; spent coins leave `#gro
 topbar 🪙 count. Burning timers render in `#groveFires` (`renderCampfire`, reusing `.race` styles), and
 `scheduleAlarms` keeps one timeout per fire (key `fire:<id>`) that calls `ringFire` (same `playAlarm`
 chime + `Notification`). The Grove trail logs spends and burn-outs. No early stop, by design.
+A fire can be **paused** (⏸ on its row, `toggleFirePause` → `POST /api/grove/spends/:id/pause { paused }`):
+the spend gets `pausedAt`; resuming moves `endsAt` later by the paused time, adds it to `pausedMs` and drops
+`pausedAt`. `fireLeft` measures to `pausedAt` while paused, paused fires get no alarm, and the alarm key is
+`fire:<id>:<endsAt>` so a resumed fire drops its old timeout. Pausing is the one edit allowed on a spend.
+
+**Todos.** Not a tracker: a single always-there list in `db.todos` (`projects.json`, absent on older
+files so the server makes it `[]` on first use): `[{ id, name, worth, createdAt, done, doneAt }]`.
+The list can't be deleted or archived. Each todo's `worth` is 5–20 (default 5, `parseTodoWorth`), and a
+ticked todo adds its whole worth to `groveTotal` (`todosWorth` in `app.js`). Ticking sets `doneAt`, which
+moves it to the Archive section; unticking clears it. Only open todos can be removed. Any todo can be
+renamed and re-worthed via the hover ✎ or by clicking its 🌳 worth tag (`todoEditing`, `todoEditWorth` chips
+`data-edit-worth`, `startTodoEdit`/`finishTodoEdit`; Enter or blur saves, Esc cancels). Every
+`/api/todos` write returns the whole list (`state.todos`, written via `todoWrite` on `queue`). UI: the
+wooden `#todoBtn` sign before `#tabs` opens `#todoView` (`openTodoView`, hash `#todos`, `todoOpen` /
+`todoReturnId` like the Grove view; `setActive` and `openGrove` call `closeTodoView`). Ticked todos
+show in the Grove trail (`groveTimeline` events with `todo`).
+
+**The Clearing (life areas).** Not trackers: `db.areas` in `projects.json` (absent on older files, so
+the server makes it `[]` on first use): `[{ id, name, emoji, every, worth, createdAt, tends: [{ id, at, note, worth }] }]`.
+`every` is a loose rhythm in whole days, 1–60 (`parseEvery`). `worth` is 1–20, default 5 (`parseAreaWorth`),
+and each tend copies it, so editing an area's worth doesn't change past tends (`tendWorth`). Nothing is
+scheduled. Everything else is derived in `app.js`: `thirstOf` = days since `freshFrom(a)` ÷ `every`, so one level is
+one rhythm, with no upper limit (`thirstLevel`: below 1 fresh, 1–2 thirsty, 2 and up parched; it never dies, and
+there are no streaks). A tend takes 2 levels off, never below 0, rather than making the area fully fresh: the server
+saves `levels: TEND_LEVELS` on each tend (the constant is in both files) and `freshFrom` replays the tends in order,
+so taking one back just works. Older tends have no `levels` and still count as a full refresh (on purpose; don't
+backfill them). `tendsToFresh` is the "N tends to freshen up" on the card and in the toast. `thirstyAreas()` drives the
+💧 count on the `#clearingBtn` sign and the glow on the 3 thirstiest. `groveTotal` adds `areasWorth()` (all tends).
+There is no weekly balance bonus (it was tried and removed on purpose). UI: `#clearingView`, hash `#clearing`, `clearingOpen` /
+`clearingReturnId` like the Todos view (`setActive`, `openGrove`, `openTodoView` call `closeClearing`). The hero
+(`drawHero` on `#clearingHero`) sits in the middle with plants on an ellipse (`areaSpots`), each one a pixel
+`sproutSvg` that leans and dries with thirst, joined to the hero by `#clearingLines`. Clicking a plant opens
+`#areaPop` (`areaOpenId`, `areaEditing`): tend with an optional note, ↶ to take back one of the last 3 tends,
+✎ to edit/uproot. Writes go through `areaWrite` on `queue`, and every `/api/areas` write returns the whole list.
+Tends show in `#clearingLog` and in the Grove trail (`groveTimeline` events with `tend`).
+
+**Today board (the home view).** `#todayView`, hash `#today`, opened by the `#todayBtn` sign (first in the
+topbar) and by `init()` when the hash is empty or unknown. `todayOpen` / `todayReturnId` / `openToday` /
+`closeToday` / `leaveToday` follow the Todos pattern (`setActive`, `openGrove`, `openTodoView`, `openClearing`
+call `closeToday`; views opened from Today get the return value `TODAY` and go back to it). Esc does nothing
+on Today itself. It gathers everything open into four lanes, all derived on each `renderToday()` (called from
+`renderTabs`): Routines (each template matched to today's instance: Start, open tasks as ticks; started
+first), Journeys (one row per live journey: name and potion bar; its stages and
+tasks are **not** listed on purpose, the work happens in the journey), Todos (open ones + a quick-add),
+Clearing (areas by `thirstOf`, 💧 Tend). Rows show names only, no description line. Rows are items from `routineItem` / `journeyItem` / `todoItem` /
+`areaItem` and act via the existing functions, which take an optional tracker id for this
+(`toggleTask(taskId, id)`, `startRoutine(tid, { stay: true })`). Clicking a row's name opens
+its own view (`setActive`, `openTodoView`, `openAreaCard`). The **plan**: `db.plans` in `projects.json`
+(absent on older files, made `{}` on first use): `{ "YYYY-MM-DD": ["<pin key>", ...] }`, keys
+`todo:<id>`, `area:<id>`, `routine:<templateId>`, `journey:<id>` (max 40 per day, 200 chars each, deduped;
+older `task:`/`stage:` pins are just skipped). The hover ✕ on a lane row (`hideFromToday`) clears it off the
+board for that day only: `db.hidden` (same shape and keys, max 300), and a new day starts with nothing hidden.
+Each lane ends with "↺ Bring back N cleared" (`unhideLane`). Hiding doesn't touch the plan strip. ☆
+(`togglePin`) and ✕ go through `savePlan({ pins } | { hidden })`, optimistic on `queue`, whole list each time;
+`state.plan = { date, pins, hidden }`, refetched by `loadPlan` when the local day changes. `resolvePin` skips
+pins whose thing is gone (no server cleanup). Done pins stay in the strip, faded. `#todayCount` = pins still open.
+The **day planner** (`.day-plan` aside, `renderDay`): `db.slots` (absent on older files, made `{}`):
+`{ "YYYY-MM-DD": { "<pin key>": [starts] } }`, each start a half hour in hours 0–23.5 (`9.5` = 9:30), max 40 blocks per
+day, sent as `savePlan({ slots })` (`state.plan.slots`, read with `hoursOf`). Older days hold whole hours (read as the :00
+half) or a single number per key; the server returns it as a list. A thing can have several blocks, at most one per slot.
+Every block is 30 minutes; there is no duration, on purpose. The column is 48 `.day-hour` rows (`data-hour` = the start,
+`.half` on :30 rows). Rows and blocks are native HTML5 `draggable` (`wireDayDrag`, `dayDrag = { key, from }`; `renderToday` waits while a
+drag is under way): a row dropped on a `.day-hour` adds a block via `scheduleAt` (also pins it), a block dropped there
+moves only that block, and a block dropped on the plan strip or its ✕ removes only that block. Unpinning
+(`togglePin`) drops all its blocks. `DAY_HOUR_H` in `app.js` is px per hour and must be twice the `.day-hour` height in `style.css`.
+
+There are no topbar tabs any more: journeys and routines are opened from the `#journeysMenu` and
+`#routinesMenu` dropdowns. Their rows, and the open todos in `#todoList`, reorder by hold-and-drag only (no
+arrows, on purpose): `armHold` → `dropJourney` / `dropRoutine` / `dropTodo`, all through `dropItem`
+(optimistic on `queue`, puts the row back on error). `{ to }` counts only the rows in that list (live journeys, all
+templates, open todos); everything else keeps its place (`moveAmong` in `server.js`). The order is simply that of
+`db.projects`, `templates.json` and `db.todos`. `renderJourneysMenu`, `renderRoutinesMenu` and `renderTodos`
+are no-ops while `reorder` is active. Today's lanes follow these orders (routines are still grouped started
+first, full journeys last) but can't be reordered there, since dragging their rows is for the day planner.
 
 Any kind can be **archived** (`archived`, `archivedAt`). Archived trackers leave the tabs, show
 in the Archive menu and are read-only until restored.
@@ -159,30 +234,57 @@ PATCH  /api/projects/:id                 { name }
 DELETE /api/projects/:id
 PUT    /api/projects/:id/stages          { name?, worth?, stages: [{ id?, name, share }] }  journeys only
 POST   /api/projects/:id/stages/:sid/progress  { value, note }  journeys only, stage without tasks
+POST   /api/projects/:id/stages/:sid/move      { by: -1 | 1 } or { to }  reorder a stage (saved, no history entry)
 POST   /api/projects/:id/stages/:sid/tasks      { name }         add a task to a stage
 POST   /api/projects/:id/stages/:sid/tasks/:tid { done }         tick / untick
 PATCH  /api/projects/:id/stages/:sid/tasks/:tid { name }         rename (saved, no history entry)
 DELETE /api/projects/:id/stages/:sid/tasks/:tid                  remove a task (and its subtasks)
-POST   /api/projects/:id/stages/:sid/tasks/:tid/move    { by: -1 | 1 }  reorder (saved, no history entry)
+POST   /api/projects/:id/stages/:sid/tasks/:tid/move    { by: -1 | 1 } or { to }  reorder (saved, no history entry)
 POST   /api/projects/:id/stages/:sid/tasks/:tid/subtasks       { name }   add a smaller task
 POST   /api/projects/:id/stages/:sid/tasks/:tid/subtasks/:uid  { done }   tick / untick
 PATCH  /api/projects/:id/stages/:sid/tasks/:tid/subtasks/:uid  { name }   rename a smaller task
 DELETE /api/projects/:id/stages/:sid/tasks/:tid/subtasks/:uid             remove a smaller task
-POST   /api/projects/:id/stages/:sid/tasks/:tid/subtasks/:uid/move { by: -1 | 1 }  reorder a smaller task
+POST   /api/projects/:id/stages/:sid/tasks/:tid/subtasks/:uid/move { by: -1 | 1 } or { to }  reorder a smaller task
 DELETE /api/projects/:id/history/last                      undo, journeys only
 POST   /api/projects/:id/tasks/:taskId   { done }          routines only
-POST   /api/projects/:id/complete                          routines only, all tasks must be done
-POST   /api/projects/:id/timer                             start the clock on a timed routine day
+POST   /api/projects/:id/move            { to }            reorder among the live journeys (journeys only; everything else keeps its slot)
 POST   /api/projects/:id/archive         { archived }
 GET    /api/templates
-POST   /api/templates                    { name, minutes?, worth?, tasks: [{ name, percent }] }  writes templates.json
-PUT    /api/templates/:id                { name, minutes?, worth?, tasks, date? }   id never changes; date = today's day to re-worth
+POST   /api/templates                    { name, worth?, tasks: [{ name }] }  writes templates.json
+PUT    /api/templates/:id                { name, worth?, tasks, date? }   id never changes; date = today's day to re-worth
 DELETE /api/templates/:id                                  existing day instances are kept
+POST   /api/templates/:id/move           { to }            reorder templates.json; returns all routines
 POST   /api/templates/:id/start          { date: "YYYY-MM-DD" }  returns the existing instance if one exists
 GET    /api/grove                                          { picks: [{ type, at }], spends: [{ id, type, count, at, endsAt }] }
 POST   /api/grove/picks                  { type, slot }    lock in the next token type; slot must equal picks.length
 POST   /api/grove/spends                 { type, count, slot }  spend tokens: a count-hour timer; slot must equal spends.length
+POST   /api/grove/spends/:id/pause       { paused }        pause (bank) or resume a burning fire
+GET    /api/todos                                          [{ id, name, worth, createdAt, done, doneAt }]
+POST   /api/todos                        { name, worth? }  add a todo (worth 5–20, default 5); returns the list
+POST   /api/todos/:id                    { done }          tick (to the archive) / untick; returns the list
+PATCH  /api/todos/:id                    { name?, worth? } rename / re-worth (open or ticked); returns the list
+POST   /api/todos/:id/move               { to }            reorder among the open todos; returns the list
+DELETE /api/todos/:id                                      remove an open todo (ticked ones are refused)
+GET    /api/areas                                          [{ id, name, emoji, every, worth, createdAt, tends }]
+POST   /api/areas                        { name, emoji?, every, worth? }  plant a life area; returns the list
+PATCH  /api/areas/:id                    { name?, emoji?, every?, worth? }  edit; returns the list
+DELETE /api/areas/:id                                      uproot it (its tends leave the Grove)
+POST   /api/areas/:id/tends              { note? }         tend it now; returns the list
+DELETE /api/areas/:id/tends/:tid                           take a tend back; returns the list
+GET    /api/plan/:date                                     Today board for that day: { date, pins, hidden, slots } ([] / {} if none)
+PUT    /api/plan/:date                   { pins?, hidden?, slots? } replace that day's pins (≤ 40), hidden keys (≤ 300) and/or timeline { key: [half-hour starts 0–23.5] } (≤ 40 blocks)
+GET    /api/journal                                        notebook pages: [{ id, title, body, createdAt, updatedAt }]
+POST   /api/journal                      { title }         new page
+PATCH  /api/journal/:id                  { title?, body? } rename / save writing (body ≤ 200,000 chars)
+DELETE /api/journal/:id                                    tear out a page
 ```
+
+**The notebook (journal).** Kept apart from trackers in `data/journal.json` (`{ pages: [...] }`),
+with its own `loadJournal`/`saveJournal` (same tmp + rename queue, same exit-if-unreadable rule).
+UI: the topbar **Notebook** button opens `<dialog id="journal">`: binder list `#nbList` on the
+left, page (`#nbTitle`, `#nbBody`) on the right. Edits autosave after 700 ms (`journalEdited` →
+`flushJournal`, chained on `queue`), on switching pages, closing, Cmd/Ctrl+S, and `pagehide`
+(keepalive fetch). State is `nb` in `app.js`, not `state`.
 
 Errors come back as `{ error: "message" }`. The frontend shows that message in a toast, so write
 error text for me to read.
@@ -199,15 +301,13 @@ error text for me to read.
 - `templates.json` is the opposite: it is re-read on every `/api/templates` request, so edits show
   up without a restart. It is created with default routines on first start. Templates are
   validated by `loadTemplates()`: each needs a `name` and a non-empty `tasks` list, and each task
-  needs a `name` and a `percent` greater than 0 and at most 100. The `id` falls back to a slug of
+  needs a `name` (an old `percent` is ignored). The `id` falls back to a slug of
   the name and must stay stable, since it links a day's instance to its template.
 - Routines can be edited **in the app** (editor sheet: plant, edit via ✎ in the Routines menu,
   delete) **or by hand** in the JSON file. App writes go through `editTemplatesFile()`: re-read the
   file, change the raw list, write `.tmp` then rename, serialized on `templatesQueue`. It keeps
   extra hand-written fields, writes one task per line (`templatesJson`), and refuses to touch a file
-  it can't parse. Writes from the app are validated by `routineFromBody()`, which also rejects task
-  totals over 100%. `loadTemplates()` does not check the total, so hand-edited files still load.
-  Editing a routine doesn't change day instances that already exist.
+  it can't parse. Writes from the app are validated by `routineFromBody()` (names only). Editing a routine doesn't change day instances that already exist.
 - Never delete, reset or rewrite `data/*.json` without asking. It is my real history.
 - Names are trimmed, collapsed and capped at 60 characters; notes are capped at 280
   (`cleanName` / `cleanNote`). Progress values are rounded to one decimal (`round1`).
@@ -238,6 +338,10 @@ error text for me to read.
   would be faster batched into one script. I want each change as its own reviewable diff, and file
   edits made through Bash bypass my "Edit automatically" setting and ask for approval anyway.
   Reading and searching with shell commands (`grep`, `cat`) is fine.
+
+- To stop the dev server, run `./scripts/stop-server.sh`. Don't kill processes any other way.
+- Run each check as its own command; don't chain them with && or ;.
+- Use the Read and Grep tools to search files, not grep/sed in Bash.
 
 - Update `README.md` when behaviour or the templates format changes.
 - If you add a field to projects, existing records in `projects.json` won't have it, so handle

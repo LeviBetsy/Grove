@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "grove-test",
+      "runtimeExecutable": "env",
+      "runtimeArgs": ["PORT=4399", "GROVE_DATA_DIR=/private/tmp/claude-501/-Users-levi-Documents-Projects-Grove/e6854bd4-2f87-4d8e-9f17-4319b16dada3/scratchpad/data", "node", "server.js"],
+      "port": 4399
+    }
+  ]
+}
