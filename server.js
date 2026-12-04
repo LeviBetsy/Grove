@@ -15,6 +15,7 @@ const DATA_DIR = process.env.GROVE_DATA_DIR || path.join(__dirname, 'data');
 const DATA_FILE = path.join(DATA_DIR, 'projects.json');
 const TEMPLATES_FILE = path.join(DATA_DIR, 'templates.json');
 const JOURNAL_FILE = path.join(DATA_DIR, 'journal.json');
+const MIND_FILE = path.join(DATA_DIR, 'mindspace.json');
 
 // Written to data/templates.json the first time the server starts.
 // Routines can be added in the app (Plant → Routine) or by editing that file by hand;
@@ -164,8 +165,96 @@ function cleanHighlights(raw, length) {
   return merged;
 }
 
+// ---------- Mind Space (constellations of thoughts) ----------
+// Its own file, data/mindspace.json:
+// { trees: [{ id, rev, name, color, createdAt, updatedAt, nodes: [{ id, kind, name, x, y, count? }], links: [{ a, b, to? }] }] }.
+// x, y is the middle of a thought, in px from the middle of the sky. count is from the old ＋ counter, which
+// was removed: the app no longer shows or changes it, but saved values are kept. A link joins two thought ids;
+// it has no direction unless `to` names one of its ends, which its arrows then point at (drawing only). Same rules as projects.json: loaded once, written tmp + rename, never overwritten if unreadable.
+function loadMind() {
+  try {
+    const m = JSON.parse(fs.readFileSync(MIND_FILE, 'utf8'));
+    if (!Array.isArray(m.trees)) throw new Error('missing "trees" array');
+    // every link has a direction now: older ones without one point at b (where they were dragged to).
+    // Only in memory; the file catches up when that tree is next saved.
+    for (const t of m.trees) for (const l of t.links || []) if (l && l.to !== l.a && l.to !== l.b) l.to = l.b;
+    return m;
+  } catch (err) {
+    if (err.code === 'ENOENT') return { trees: [] };
+    console.error(`\n  Could not read ${MIND_FILE}: ${err.message}`);
+    console.error('  Fix or move that file, then start again.\n');
+    process.exit(1);
+  }
+}
+
+const mind = loadMind();
+let mindQueue = Promise.resolve();
+
+function saveMind() {
+  const snapshot = JSON.stringify(mind, null, 2);
+  mindQueue = mindQueue.then(async () => {
+    await fsp.mkdir(DATA_DIR, { recursive: true });
+    const tmp = MIND_FILE + '.tmp';
+    await fsp.writeFile(tmp, snapshot);
+    await fsp.rename(tmp, MIND_FILE);
+  });
+  return mindQueue;
+}
+
+const MAX_TREES = 60;
+const MAX_THOUGHTS = 300;        // per tree
+const MAX_THOUGHT_CHARS = 200;
+const MAX_LINKS = 1000;          // per tree
+const MAX_MIND_COUNT = 9999;     // cap on an old saved count (the counter itself was removed)
+const MIND_REACH = 20000;        // how far from the middle a thought can sit, in px
+const MIND_KINDS = ['trigger', 'emotion', 'thought', 'counterthought', 'action', 'counteraction', 'need', 'consequence']; // a node's kind; older nodes have none = trigger
+const MIND_COLOR_ERROR = 'Pick a colour for this tree.';
+const parseMindColor = (v) => (/^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : null);
+
+// The thoughts sent for a tree: { nodes } or { error }. A thought may have an empty name.
+function cleanThoughts(raw) {
+  const error = 'Those shapes couldn’t be saved. Refresh and try again.';
+  if (!Array.isArray(raw)) return { error };
+  if (raw.length > MAX_THOUGHTS) return { error: `A tree holds up to ${MAX_THOUGHTS} shapes. Start a new tree to keep going.` };
+  const seen = new Set();
+  const nodes = [];
+  for (const n of raw) {
+    if (!n || typeof n.id !== 'string' || !/^[\w-]{1,64}$/.test(n.id) || seen.has(n.id)) return { error };
+    if (!Number.isFinite(n.x) || !Number.isFinite(n.y)) return { error };
+    seen.add(n.id);
+    const count = Number.isFinite(n.count) ? clamp(Math.floor(n.count), 0, MAX_MIND_COUNT) : 0;
+    nodes.push({
+      id: n.id,
+      kind: MIND_KINDS.includes(n.kind) ? n.kind : 'trigger',
+      name: cleanTaskName(n.name).slice(0, MAX_THOUGHT_CHARS),
+      x: round1(clamp(n.x, -MIND_REACH, MIND_REACH)),
+      y: round1(clamp(n.y, -MIND_REACH, MIND_REACH)),
+      ...(count && { count }),
+    });
+  }
+  return { nodes };
+}
+
+// The links sent for a tree, or null if the list isn't valid. Links to a missing thought, to itself or
+// repeated (in either direction) are dropped. `to` is the end its arrow points at: a or b, and b when
+// it's missing or neither (every link has a direction).
+function cleanLinks(raw, nodes) {
+  if (!Array.isArray(raw) || raw.length > MAX_LINKS) return null;
+  const ids = new Set(nodes.map((n) => n.id));
+  const seen = new Set();
+  const links = [];
+  for (const l of raw) {
+    if (!l || l.a === l.b || !ids.has(l.a) || !ids.has(l.b)) continue;
+    const key = [l.a, l.b].sort().join(' ');
+    if (seen.has(key)) continue;
+    seen.add(key);
+    links.push({ a: l.a, b: l.b, to: l.to === l.a ? l.a : l.b });
+  }
+  return links;
+}
+
 // ---------- helpers ----------
-const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+const clamp =(v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const round1 = (v) => Math.round(v * 10) / 10;
 const now = () => new Date().toISOString();
 
@@ -259,8 +348,8 @@ function parseWorth(v) {
 }
 
 // Todos: one always-there list (db.todos, absent on older files) for things outside any tracker.
-// A ticked todo adds its worth (5–20% of the Grove bar, default 5) to the Grove.
-const TODO_WORTH_MIN = 5, TODO_WORTH_MAX = 20, TODO_WORTH_DEFAULT = 5;
+// A ticked todo adds its worth (0–20% of the Grove bar, default 5) to the Grove.
+const TODO_WORTH_MIN = 0, TODO_WORTH_MAX = 20, TODO_WORTH_DEFAULT = 5;
 const MAX_TODO_CHARS = 200;
 function parseTodoWorth(v) {
   if (v === undefined || v === null || v === '') return { worth: TODO_WORTH_DEFAULT };
@@ -269,26 +358,26 @@ function parseTodoWorth(v) {
   return { worth: round1(n) };
 }
 
-// Life areas (the Clearing): db.areas, absent on older files. Each has a loose cadence ("about every
-// N days") and a log of tends; every tend adds the area's worth (1–20% of the Grove bar, default 5).
-// Thirst, the Grove share and the weekly balance bonus are all derived on the client.
-const AREA_EVERY_MAX = 60, AREA_WORTH_MIN = 1, AREA_WORTH_MAX = 20, AREA_WORTH_DEFAULT = 5;
-// How many levels of thirst a tend takes away (one level = one rhythm). Saved on each tend;
-// older tends don't have it and made the area fully fresh.
-const TEND_LEVELS = 2;
-function parseEvery(v) {
-  const n = Number(v);
-  if (!Number.isInteger(n) || n < 1 || n > AREA_EVERY_MAX) return { error: true };
-  return { every: n };
+// Quests (things I want to fulfill in myself): db.quests, absent on older files. At most MAX_PICKED are
+// picked at a time, and a pick lasts until it's put down. Each quest keeps its picked stretches as
+// local days, `stints: [{ from, to }]`, `to` being null while it's picked. Both ends count, so the
+// number of days picked is derived on the client. They add nothing to the Grove.
+const MAX_PICKED = 2, MAX_QUESTS = 100, MAX_QUEST_DESC = 1000;
+const isPickedQuest =(c) => c.stints.length > 0 && c.stints[c.stints.length - 1].to === null;
+// The longer description keeps its line breaks (no more than one blank line in a row)
+const cleanDesc = (v) => (typeof v === 'string' ? v.replace(/\r\n?/g, '\n').replace(/\n{3,}/g, '\n\n').trim().slice(0, MAX_QUEST_DESC) : '');
+
+// Pick a quest or put it down on a local day, so that no day is ever counted twice.
+function setPicked(quest, picked, date) {
+  const { stints } = quest;
+  const last = stints[stints.length - 1];
+  if (picked) {
+    if (last && last.to >= date) last.to = null; // picked again on the day it was put down: carry on
+    else stints.push({ from: date, to: null });
+  } else if (last.from >= date) stints.pop();    // picked only today: a misclick, so it doesn't count
+  else last.to = date;
 }
-function parseAreaWorth(v) {
-  if (v === undefined || v === null || v === '') return { worth: AREA_WORTH_DEFAULT };
-  const n = Number(v);
-  if (!Number.isFinite(n) || n < AREA_WORTH_MIN || n > AREA_WORTH_MAX) return { error: true };
-  return { worth: round1(n) };
-}
-// one emoji (a few code points for flags/skin tones), or none
-const cleanEmoji = (v) => [...String(v ?? '').trim()].slice(0, 4).join('');
+
 
 // The id a raw templates.json entry is known by (same fallback as loadTemplates).
 const rawTemplateId = (t) => String((t && t.id) || slug(cleanName(t && t.name)));
@@ -380,7 +469,7 @@ function journeyProgress(p) {
  */
 
 /**
- * A task on a journey stage. Each task is an equal slice of its stage's bar (`stageFromTasks`).
+ * A task on a journey stage. Each task is a slice of its stage's bar sized by its `size` (`stageFromTasks`).
  * With subtasks, its slice is split evenly between them (`taskFraction`) and `done`/`doneAt`
  * are derived (ticked once all subtasks are done), so it can't be ticked directly.
  * @typedef {object} StageTask
@@ -389,6 +478,7 @@ function journeyProgress(p) {
  * @property {boolean} done
  * @property {string|null} [doneAt]  ISO time it was ticked; null once unticked, absent until first ticked
  * @property {Subtask[]} [subtasks]  absent when it has none (never left as an empty list)
+ * @property {'s'|'l'|'xl'} [size]  weight 1 / 3 / 5 (`SIZES`); absent = m (2)
  */
 
 /**
@@ -424,8 +514,14 @@ const nextId = (list, prefix) =>
 const taskFraction = (t) =>
   t.subtasks && t.subtasks.length ? t.subtasks.filter((u) => u.done).length / t.subtasks.length : t.done ? 1 : 0;
 
-// A stage with tasks fills from them: each task is an equal slice of the stage's bar, and a task
-// with smaller tasks splits its slice evenly between them (and ticks itself once they're all done).
+// A stage task's size is a relative weight (missing = m). Its slice of the stage = its weight ÷ all weights,
+// so adding, removing or resizing a task rescales the others on its own.
+const SIZES = { s: 1, m: 2, l: 3, xl: 5 };
+/** @type {(t: StageTask) => keyof typeof SIZES} */
+const sizeOf = (t) => (t && Object.hasOwn(SIZES, t.size) ? t.size : 'm');
+
+// A stage with tasks fills from them: each task is a slice of the stage's bar sized by its weight, and a
+// task with smaller tasks splits its slice evenly between them (and ticks itself once they're all done).
 // One level deep only. A stage without tasks keeps whatever progress it was given by hand.
 /** @param {Stage} stage */
 function stageFromTasks(stage) {
@@ -435,7 +531,8 @@ function stageFromTasks(stage) {
     const all = t.subtasks.every((u) => u.done);
     if (all !== !!t.done) { t.done = all; t.doneAt = all ? now() : null; }
   }
-  stage.progress = round1((stage.tasks.reduce((s, t) => s + taskFraction(t), 0) / stage.tasks.length) * 100);
+  const total = stage.tasks.reduce((s, t) => s + SIZES[sizeOf(t)], 0);
+  stage.progress = round1((stage.tasks.reduce((s, t) => s + SIZES[sizeOf(t)] * taskFraction(t), 0) / total) * 100);
 }
 
 // After a stage changed (from → stage.progress), re-derive the journey and log it.
@@ -686,7 +783,7 @@ async function handleApi(req, res, url) {
 
   // /api/plan/:date — the Today board for one local day. Pins (db.plans) and things cleared off the
   // board for that day (db.hidden), both absent on older files. Both are lists of keys pointing at
-  // existing things (todo:<id>, area:<id>, routine:<templateId>, journey:<id>); stale ones are skipped
+  // existing things (todo:<id>, routine:<templateId>, journey:<id>); stale ones are skipped
   // by the app. A new day starts with nothing hidden. The day planner (db.slots, also absent on older
   // files) puts things on the day's timeline: { "<key>": [starts] }, each start a half hour from 0 to
   // 23.5 (9.5 = 9:30) and each block 30 minutes long. Older days hold whole hours, which are read as
@@ -798,75 +895,63 @@ async function handleApi(req, res, url) {
     return send(res, 404, { error: 'Not found' });
   }
 
-  // /api/areas — life areas in the Clearing. Every write returns the whole list.
+  // GET /api/areas — the tends from the Clearing, which was removed. Read-only: they still count in the
+  // Grove and show in its trail. db.areas is left as it is (absent on older files).
   if (parts[1] === 'areas') {
-    if (!Array.isArray(db.areas)) db.areas = [];
-    const areas = db.areas;
-    const areaId = parts[2] ? decodeURIComponent(parts[2]) : null;
-    const nameTaken = (name, except) => areas.some((a) => a.id !== except && a.name.toLowerCase() === name.toLowerCase());
-    if (parts.length === 2 && method === 'GET') return send(res, 200, areas);
-    // POST /api/areas {name, emoji?, every, worth?} — plant a new area
+    if (parts.length === 2 && method === 'GET') return send(res, 200, Array.isArray(db.areas) ? db.areas : []);
+    return send(res, 404, { error: 'The Clearing was removed, so life areas can no longer be changed.' });
+  }
+
+  // /api/quests — things I want to fulfill in myself, one or two picked at a time. Every write returns the whole list.
+  if (parts[1] === 'quests') {
+    if (!Array.isArray(db.quests)) db.quests = [];
+    const quests = db.quests;
+    const questId = parts[2] ? decodeURIComponent(parts[2]) : null;
+    if (parts.length === 2 && method === 'GET') return send(res, 200, quests);
+    // POST /api/quests {name, desc?} — add a quest (not picked yet)
     if (parts.length === 2 && method === 'POST') {
       const body = await readBody(req);
       const name = cleanName(body.name);
-      if (!name) return send(res, 400, { error: 'Give this part of your life a name first.' });
-      if (nameTaken(name)) return send(res, 400, { error: `“${name}” already grows in your Clearing.` });
-      const e = parseEvery(body.every);
-      if (e.error) return send(res, 400, { error: `Choose how often to tend it: every 1 to ${AREA_EVERY_MAX} days.` });
-      const w = parseAreaWorth(body.worth);
-      if (w.error) return send(res, 400, { error: `A tend is worth ${AREA_WORTH_MIN} to ${AREA_WORTH_MAX}% of the Grove bar.` });
-      areas.push({ id: crypto.randomUUID(), name, emoji: cleanEmoji(body.emoji), every: e.every, worth: w.worth, createdAt: now(), tends: [] });
+      if (!name) return send(res, 400, { error: 'Name your quest first.' });
+      if (quests.length >= MAX_QUESTS) return send(res, 400, { error: `You can list up to ${MAX_QUESTS} quests. Remove one to make room.` });
+      quests.push({ id: crypto.randomUUID(), name, desc: cleanDesc(body.desc), createdAt: now(), stints: [] });
       await saveDb();
-      return send(res, 201, areas);
+      return send(res, 201, quests);
     }
-    const area = areaId && areas.find((a) => a.id === areaId);
-    if (parts.length >= 3 && !area) return send(res, 404, { error: 'That area is gone from your Clearing. Refresh to see it.' });
-    if (!Array.isArray(area?.tends) && area) area.tends = [];
-    // PATCH /api/areas/:id {name?, emoji?, every?, worth?} — edit; past tends keep the worth they had
+    const quest = questId && quests.find((q) => q.id === questId);
+    if (parts.length >= 3 && !quest) return send(res, 404, { error: 'That quest is gone. Refresh to see your list.' });
+    if (quest && !Array.isArray(quest.stints)) quest.stints = [];
+    // PATCH /api/quests/:id {name?, desc?} — edit; its days stay
     if (parts.length === 3 && method === 'PATCH') {
       const body = await readBody(req);
       const next = {};
       if (body.name !== undefined) {
         next.name = cleanName(body.name);
-        if (!next.name) return send(res, 400, { error: 'An area needs a name. Remove it instead if it’s not needed.' });
-        if (nameTaken(next.name, area.id)) return send(res, 400, { error: `“${next.name}” already grows in your Clearing.` });
+        if (!next.name) return send(res, 400, { error: 'A quest needs a name. Remove it instead if it’s not needed.' });
       }
-      if (body.emoji !== undefined) next.emoji = cleanEmoji(body.emoji);
-      if (body.every !== undefined) {
-        const e = parseEvery(body.every);
-        if (e.error) return send(res, 400, { error: `Choose how often to tend it: every 1 to ${AREA_EVERY_MAX} days.` });
-        next.every = e.every;
-      }
-      if (body.worth !== undefined) {
-        const w = parseAreaWorth(body.worth);
-        if (w.error) return send(res, 400, { error: `A tend is worth ${AREA_WORTH_MIN} to ${AREA_WORTH_MAX}% of the Grove bar.` });
-        next.worth = w.worth;
-      }
-      Object.assign(area, next);
+      if (body.desc !== undefined) next.desc = cleanDesc(body.desc);
+      Object.assign(quest, next);
       await saveDb();
-      return send(res, 200, areas);
+      return send(res, 200, quests);
     }
-    // DELETE /api/areas/:id — uproot it; its tends leave the Grove, like a deleted tracker
+    // DELETE /api/quests/:id — remove it and its days
     if (parts.length === 3 && method === 'DELETE') {
-      areas.splice(areas.indexOf(area), 1);
+      quests.splice(quests.indexOf(quest), 1);
       await saveDb();
-      return send(res, 200, areas);
+      return send(res, 200, quests);
     }
-    // POST /api/areas/:id/tends {note?} — tend it now. The tend keeps the worth and levels it was given.
-    if (parts.length === 4 && parts[3] === 'tends' && method === 'POST') {
-      const note = cleanNote((await readBody(req)).note);
-      area.tends.push({ id: crypto.randomUUID(), at: now(), note, worth: area.worth ?? AREA_WORTH_DEFAULT, levels: TEND_LEVELS });
-      await saveDb();
-      return send(res, 201, areas);
-    }
-    // DELETE /api/areas/:id/tends/:tid — take back a tend (a misclick)
-    if (parts.length === 5 && parts[3] === 'tends' && method === 'DELETE') {
-      const tid = decodeURIComponent(parts[4]);
-      const i = area.tends.findIndex((t) => t.id === tid);
-      if (i < 0) return send(res, 404, { error: 'That tend was already taken back.' });
-      area.tends.splice(i, 1);
-      await saveDb();
-      return send(res, 200, areas);
+    // POST /api/quests/:id/pick {picked, date} — pick it, or put it down (date = the local day)
+    if (parts.length === 4 && parts[3] === 'pick' && method === 'POST') {
+      const body = await readBody(req);
+      if (typeof body.picked !== 'boolean') return send(res, 400, { error: 'Say whether to pick this quest or put it down.' });
+      if (typeof body.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(body.date)) return send(res, 400, { error: 'A day (YYYY-MM-DD) is needed to pick a quest.' });
+      if (isPickedQuest(quest) !== body.picked) {
+        const others = quests.filter((q) => Array.isArray(q.stints) && isPickedQuest(q)).length;
+        if (body.picked && others >= MAX_PICKED) return send(res, 400, { error: `You’re already on ${MAX_PICKED} quests. Put one down first.` });
+        setPicked(quest, body.picked, body.date);
+        await saveDb();
+      }
+      return send(res, 200, quests);
     }
     return send(res, 404, { error: 'Not found' });
   }
@@ -913,6 +998,67 @@ async function handleApi(req, res, url) {
     if (method === 'DELETE') {
       pages.splice(pages.indexOf(page), 1);
       await saveJournal();
+      return send(res, 200, { ok: true });
+    }
+    return send(res, 405, { error: 'Method not allowed' });
+  }
+
+  // /api/mindspace — constellations of thoughts, stored in data/mindspace.json
+  if (parts[1] === 'mindspace') {
+    const { trees } = mind;
+    if (parts.length === 2 && method === 'GET') return send(res, 200, trees);
+    // POST /api/mindspace {name, color} — start a new tree
+    if (parts.length === 2 && method === 'POST') {
+      const body = await readBody(req);
+      const name = cleanName(body.name);
+      if (!name) return send(res, 400, { error: 'Give your tree a name first.' });
+      const color = parseMindColor(body.color);
+      if (!color) return send(res, 400, { error: MIND_COLOR_ERROR });
+      if (trees.length >= MAX_TREES) return send(res, 400, { error: `Your Mind Space holds up to ${MAX_TREES} trees. Remove one to make room.` });
+      const t = now();
+      const tree = { id: crypto.randomUUID(), rev: 1, name, color, createdAt: t, updatedAt: t, nodes: [], links: [] };
+      trees.push(tree);
+      await saveMind();
+      return send(res, 201, tree);
+    }
+    const tree = (parts.length === 3 || (parts.length === 4 && parts[3] === 'move')) && trees.find((x) => x.id === parts[2]);
+    if (!tree) return send(res, 404, { error: 'That tree is no longer in your Mind Space.' });
+    // POST /api/mindspace/:id/move {to} — put the tree at place `to` along the top. Doesn't touch its rev.
+    if (parts.length === 4) {
+      if (method !== 'POST') return send(res, 405, { error: 'Method not allowed' });
+      const moved = moveInList(trees, tree, await readBody(req));
+      if (moved === null) return send(res, 400, { error: 'That tree couldn’t be moved there. Refresh and try again.' });
+      if (moved) await saveMind();
+      return send(res, 200, { order: trees.map((x) => x.id) });
+    }
+    // PUT /api/mindspace/:id {rev, name?, color?, nodes?, links?} — save the tree. `rev` is the one the
+    // change was made on, so a stale window can't overwrite newer thoughts.
+    if (method === 'PUT') {
+      const body = await readBody(req);
+      if (body.rev !== tree.rev) return send(res, 409, { error: 'This tree changed in another window, so here’s the latest. Make that change again.' });
+      const next = { name: tree.name, color: tree.color, nodes: tree.nodes, links: tree.links };
+      if (body.name !== undefined) {
+        next.name = cleanName(body.name);
+        if (!next.name) return send(res, 400, { error: 'A tree needs a name.' });
+      }
+      if (body.color !== undefined) {
+        next.color = parseMindColor(body.color);
+        if (!next.color) return send(res, 400, { error: MIND_COLOR_ERROR });
+      }
+      if (body.nodes !== undefined) {
+        const cleaned = cleanThoughts(body.nodes);
+        if (cleaned.error) return send(res, 400, cleaned);
+        next.nodes = cleaned.nodes;
+      }
+      next.links = cleanLinks(body.links !== undefined ? body.links : tree.links, next.nodes);
+      if (!next.links) return send(res, 400, { error: `Those links couldn’t be saved. A tree holds up to ${MAX_LINKS.toLocaleString()}.` });
+      Object.assign(tree, next, { rev: tree.rev + 1, updatedAt: now() });
+      await saveMind();
+      return send(res, 200, tree);
+    }
+    if (method === 'DELETE') {
+      trees.splice(trees.indexOf(tree), 1);
+      await saveMind();
       return send(res, 200, { ok: true });
     }
     return send(res, 405, { error: 'Method not allowed' });
@@ -1095,18 +1241,34 @@ async function handleApi(req, res, url) {
       return send(res, 200, project);
     }
 
-    // PATCH .../tasks/:taskId {name} and .../subtasks/:subId {name} — rename.
-    // Only the name changes, so progress and history are untouched (older Trail notes keep the old name).
+    // PATCH .../tasks/:taskId {name?, size?} and .../subtasks/:subId {name} — rename / resize.
+    // A rename leaves progress and history untouched (older Trail notes keep the old name). A resize
+    // rescales the stage's slices, so it's logged like adding a task when the stage's progress moves.
     if (parts[5] === 'tasks' && method === 'PATCH' &&
         (parts.length === 7 || (parts.length === 9 && parts[7] === 'subtasks'))) {
       const task = hasTasks && stage.tasks.find((t) => t.id === parts[6]);
       if (!task) return send(res, 404, { error: 'That task is no longer in this stage.' });
       const item = parts.length === 7 ? task : task.subtasks && task.subtasks.find((u) => u.id === parts[8]);
       if (!item) return send(res, 404, { error: 'That smaller task is no longer there.' });
-      const name = cleanTaskName((await readBody(req)).name);
+      const body = await readBody(req);
+      const hasName = body.name !== undefined;
+      const hasSize = body.size !== undefined;
+      if (!hasName && !hasSize) return send(res, 400, { error: 'Send a new name or size.' });
+      const name = hasName ? cleanTaskName(body.name) : item.name;
       if (!name) return send(res, 400, { error: parts.length === 7 ? 'Give the task a name.' : 'Give the smaller task a name.' });
-      if (name === item.name) return send(res, 200, project);
+      if (hasSize) {
+        if (item !== task) return send(res, 400, { error: 'Smaller tasks share their task evenly, so they have no size.' });
+        if (typeof body.size !== 'string' || !Object.hasOwn(SIZES, body.size)) return send(res, 400, { error: 'Pick a size: S, M, L or XL.' });
+      }
+      const size = hasSize ? body.size : sizeOf(item);
+      if (name === item.name && size === sizeOf(item)) return send(res, 200, project);
       item.name = name;
+      if (hasSize && size !== sizeOf(task)) {
+        const from = stage.progress;
+        if (size === 'm') delete task.size; else task.size = size;
+        stageFromTasks(stage);
+        if (stage.progress !== from) recordStage(project, stage, from, { note: `Resized: ${task.name} → ${size.toUpperCase()}`, kind: 'tasks' });
+      }
       await saveDb();
       return send(res, 200, project);
     }
@@ -1283,5 +1445,6 @@ server.listen(PORT, HOST, () => {
   console.log(`\n  🌲 Grove is growing at  http://localhost:${PORT}`);
   console.log(`     Data file: ${DATA_FILE}`);
   console.log(`     Routines:  ${TEMPLATES_FILE}`);
-  console.log(`     Journal:   ${JOURNAL_FILE}\n`);
+  console.log(`     Journal:   ${JOURNAL_FILE}`);
+  console.log(`     Mind Space: ${MIND_FILE}\n`);
 });

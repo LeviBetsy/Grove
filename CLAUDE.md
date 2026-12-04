@@ -32,13 +32,14 @@ GROVE_DATA_DIR=/some/dir npm start  # keep the data files somewhere else
 | Path | Role |
 | --- | --- |
 | `server.js` | The whole backend: an `http` server, a JSON API, static file serving and persistence |
-| `public/index.html` | Page markup: topbar (Grove logo button `#groveBtn`, `#todoBtn` and `#clearingBtn` signs, tabs, Routines menu, Archive menu, ＋ Plant button), stage (plant view + project view with stage bars `#legs`), trail section `#trail` (the Trail log; there is no chart or stats panel, removed on purpose), editor sheet `<dialog id="sheet">` |
-| `public/app.js` | All frontend logic: forest backdrop (with a 20-minute day/night cycle: `skyAt`/`tickSky` set CSS variables on `.forest`; rain: each 10-minute wall-clock slot has a seeded 20% roll, never two slots in a row, `rainsIn`/`tickRain` toggle `.raining` on `.forest` for the `.rain-veil` grey and the `#rain` drops, which are one canvas drawn at about 30 fps by `drawRain` and only while it rains or fades out (`startRain`/`stopRain`); don't go back to an element per drop, it lagged the UI), `Flask` class (SVG potion + hero animation), state, rendering, actions, event wiring |
+| `public/index.html` | Page markup: topbar (Grove logo button `#groveBtn`, `#todoBtn`, `#questBtn` and `#mindBtn` buttons, Routines menu, Archive menu, ＋ Plant button), stage (plant view + project view with stage bars `#legs`), trail section `#trail` (the Trail log; there is no chart or stats panel, removed on purpose), editor sheet `<dialog id="sheet">` |
+| `public/app.js` | All frontend logic: forest backdrop (with a 20-minute day/night cycle: `skyAt`/`tickSky` set CSS variables on `.forest`; rain: each 10-minute wall-clock slot has a seeded 20% roll, never two slots in a row, `rainsIn`/`tickRain` toggle `.raining` on `.forest` for the `.rain-veil` grey and the `#rain` drops, which are one canvas drawn by `drawRain` on every screen refresh (no frame cap, on purpose: a 30 fps cap made the drops jump; their speed comes from the clock) and only while it rains or fades out (`startRain`/`stopRain`); don't go back to an element per drop, it lagged the UI), `Flask` class (SVG potion + hero animation), state, rendering, actions, event wiring |
 | `public/sprite.js` | Pixel-art hero drawn from character grids (`HEAD`, `BODY`, `LEGS`) and a `PALETTE` |
 | `public/style.css` | Forest/night theme |
 | `data/projects.json` | **My real data.** All trackers and their history |
 | `data/templates.json` | Routine definitions, edited in the app or by hand |
 | `data/journal.json` | **My real notebook pages** (created on the first page) |
+| `data/mindspace.json` | **My real Mind Space trees** (created on the first tree) |
 
 ## Two kinds of tracker
 
@@ -91,8 +92,12 @@ the wording and rules per mode (routine: names only, `pct: false`; journey: name
    and can't be undone. `/progress` is rejected for journeys.
 
    **Stage tasks.** A stage may carry `tasks: [{ id: "t1", name, done, doneAt }]` (absent when it
-   has none). While it has tasks its progress is derived: `done / count × 100` (`stageFromTasks`),
-   and hand-filling that stage is rejected (server) and disabled (UI: `stageHasTasks`, the bar can't
+   has none). While it has tasks its progress is derived (`stageFromTasks`): each task is weighted by its
+   optional `size` (`s`/`m`/`l`/`xl` = 1/2/3/5, `SIZES` and `sizeOf` in both files, missing = `m`, never stored as `m`),
+   so progress = `Σ weight × taskFraction ÷ Σ weight × 100`. Sizes are relative on purpose (no typed percentages):
+   adding, removing or resizing a task rescales the rest. The `.stask-size` pill (`data-size` → `resizeTask`, optimistic)
+   steps S→M→L→XL→S, Shift-click goes back; a resize that moves the stage logs `kind: "tasks"` (no undo). Subtasks have
+   no size. Hand-filling that stage is rejected (server) and disabled (UI: `stageHasTasks`, the bar can't
    be dragged). Removing the last task leaves the stage's
    progress as it was and makes it hand-filled again. A tick/untick logs `task, taskDone` on the
    history entry so undo can reverse it; adding/removing a task logs `kind: "tasks"` (only when the
@@ -154,7 +159,7 @@ the spend gets `pausedAt`; resuming moves `endsAt` later by the paused time, add
 
 **Todos.** Not a tracker: a single always-there list in `db.todos` (`projects.json`, absent on older
 files so the server makes it `[]` on first use): `[{ id, name, worth, createdAt, done, doneAt }]`.
-The list can't be deleted or archived. Each todo's `worth` is 5–20 (default 5, `parseTodoWorth`), and a
+The list can't be deleted or archived. Each todo's `worth` is 0–20 (default 5; 0 = counts for nothing in the Grove, `parseTodoWorth`), and a
 ticked todo adds its whole worth to `groveTotal` (`todosWorth` in `app.js`). Ticking sets `doneAt`, which
 moves it to the Archive section; unticking clears it. Only open todos can be removed. Any todo can be
 renamed and re-worthed via the hover ✎ or by clicking its 🌳 worth tag (`todoEditing`, `todoEditWorth` chips
@@ -164,40 +169,46 @@ wooden `#todoBtn` sign before `#tabs` opens `#todoView` (`openTodoView`, hash `#
 `todoReturnId` like the Grove view; `setActive` and `openGrove` call `closeTodoView`). Ticked todos
 show in the Grove trail (`groveTimeline` events with `todo`).
 
-**The Clearing (life areas).** Not trackers: `db.areas` in `projects.json` (absent on older files, so
-the server makes it `[]` on first use): `[{ id, name, emoji, every, worth, createdAt, tends: [{ id, at, note, worth }] }]`.
-`every` is a loose rhythm in whole days, 1–60 (`parseEvery`). `worth` is 1–20, default 5 (`parseAreaWorth`),
-and each tend copies it, so editing an area's worth doesn't change past tends (`tendWorth`). Nothing is
-scheduled. Everything else is derived in `app.js`: `thirstOf` = days since `freshFrom(a)` ÷ `every`, so one level is
-one rhythm, with no upper limit (`thirstLevel`: below 1 fresh, 1–2 thirsty, 2 and up parched; it never dies, and
-there are no streaks). A tend takes 2 levels off, never below 0, rather than making the area fully fresh: the server
-saves `levels: TEND_LEVELS` on each tend (the constant is in both files) and `freshFrom` replays the tends in order,
-so taking one back just works. Older tends have no `levels` and still count as a full refresh (on purpose; don't
-backfill them). `tendsToFresh` is the "N tends to freshen up" on the card and in the toast. `thirstyAreas()` drives the
-💧 count on the `#clearingBtn` sign and the glow on the 3 thirstiest. `groveTotal` adds `areasWorth()` (all tends).
-There is no weekly balance bonus (it was tried and removed on purpose). UI: `#clearingView`, hash `#clearing`, `clearingOpen` /
-`clearingReturnId` like the Todos view (`setActive`, `openGrove`, `openTodoView` call `closeClearing`). The hero
-(`drawHero` on `#clearingHero`) sits in the middle with plants on an ellipse (`areaSpots`), each one a pixel
-`sproutSvg` that leans and dries with thirst, joined to the hero by `#clearingLines`. Clicking a plant opens
-`#areaPop` (`areaOpenId`, `areaEditing`): tend with an optional note, ↶ to take back one of the last 3 tends,
-✎ to edit/uproot. Writes go through `areaWrite` on `queue`, and every `/api/areas` write returns the whole list.
-Tends show in `#clearingLog` and in the Grove trail (`groveTimeline` events with `tend`).
+**The Clearing was removed** (life areas you tended every few days). Don't bring it back. Its saved data,
+`db.areas` in `projects.json` (`[{ id, name, emoji, every, worth, createdAt, tends: [{ id, at, note, worth, levels? }] }]`,
+absent on older files), is kept as it is and is read-only: `GET /api/areas` returns it and every other `/api/areas`
+call is refused. The past tends **still count in the Grove** on purpose (`groveTotal` adds `areasWorth()`, each tend
+worth `tendWorth`) and still show in the Grove trail (`groveTimeline` events with `tend`). Old `area:` pins and
+hidden keys on Today are just skipped.
+
+**Quest (things to change about yourself and fulfill).** Not trackers, and they **add nothing to the Grove**: `db.quests` in
+`projects.json` (absent on older files, so the server makes it `[]` on first use):
+`[{ id, name, desc, createdAt, stints: [{ from, to }] }]`. `desc` is up to 1000 characters and keeps its line breaks
+(`cleanDesc`). At most `MAX_PICKED` (2, in both files) are picked at a time, which the server enforces. A quest is picked
+while its last stint's `to` is `null`, so a pick isn't tied to a day and lasts until it's put down. Stints are local days
+(sent by the client) with both ends counted. `setPicked` keeps them from overlapping: putting a quest down on the day it
+was picked drops that stint (a misclick), and picking it again on the day it was put down reopens the last one. The days
+picked are never stored: `questDays` in `app.js` adds up all the stints. UI: `#questView`, hash `#quest`, `questOpen` /
+`questReturnId` like the Todos view (every other open function and `setActive` call `closeQuests`). It reuses the todo
+board's styles, with a pixel sword (`swordSvg`). Picked quests are the `#questSlots` cards, the rest are in `#questList`.
+Writes go through `questWrite` on `queue`, and every `/api/quests` write returns the whole list. `init()` loads quests
+separately, so a server that hasn't been restarted still loads everything else. The ✎ form (`questEditing`) keeps its text
+across re-renders and when you leave the view; opening another one saves it. Pick and Put down ignore the second click of
+a double click, since the cards move under the pointer. Descriptions only show on hover or keyboard focus: any element
+with `data-quest-tip="<id>"` shows the shared `#questTip` (`showQuestTip`). On Today, `#todayQuest` (`renderTodayQuest`)
+shows **only the picked names**, and is hidden when there are none. Quests aren't plan items: they can't be pinned,
+cleared or scheduled.
 
 **Today board (the home view).** `#todayView`, hash `#today`, opened by the `#todayBtn` sign (first in the
 topbar) and by `init()` when the hash is empty or unknown. `todayOpen` / `todayReturnId` / `openToday` /
-`closeToday` / `leaveToday` follow the Todos pattern (`setActive`, `openGrove`, `openTodoView`, `openClearing`
-call `closeToday`; views opened from Today get the return value `TODAY` and go back to it). Esc does nothing
-on Today itself. It gathers everything open into four lanes, all derived on each `renderToday()` (called from
+`closeToday` / `leaveToday` follow the Todos pattern (`setActive`, `openGrove`, `openTodoView`, `openQuests`,
+`openMindSpace` call `closeToday`; views opened from Today get the return value `TODAY` and go back to it). Esc does nothing
+on Today itself. It gathers everything open into three lanes, all derived on each `renderToday()` (called from
 `renderTabs`): Routines (each template matched to today's instance: Start, open tasks as ticks; started
 first), Journeys (one row per live journey: name and potion bar; its stages and
-tasks are **not** listed on purpose, the work happens in the journey), Todos (open ones + a quick-add),
-Clearing (areas by `thirstOf`, 💧 Tend). Rows show names only, no description line. Rows are items from `routineItem` / `journeyItem` / `todoItem` /
-`areaItem` and act via the existing functions, which take an optional tracker id for this
+tasks are **not** listed on purpose, the work happens in the journey), Todos (open ones + a quick-add).
+Rows show names only, no description line. Rows are items from `routineItem` / `journeyItem` / `todoItem`
+and act via the existing functions, which take an optional tracker id for this
 (`toggleTask(taskId, id)`, `startRoutine(tid, { stay: true })`). Clicking a row's name opens
-its own view (`setActive`, `openTodoView`, `openAreaCard`). The **plan**: `db.plans` in `projects.json`
+its own view (`setActive`, `openTodoView`). The **plan**: `db.plans` in `projects.json`
 (absent on older files, made `{}` on first use): `{ "YYYY-MM-DD": ["<pin key>", ...] }`, keys
-`todo:<id>`, `area:<id>`, `routine:<templateId>`, `journey:<id>` (max 40 per day, 200 chars each, deduped;
-older `task:`/`stage:` pins are just skipped). The hover ✕ on a lane row (`hideFromToday`) clears it off the
+`todo:<id>`, `routine:<templateId>`, `journey:<id>` (max 40 per day, 200 chars each, deduped;
+older `task:`/`stage:`/`area:` pins are just skipped). The hover ✕ on a lane row (`hideFromToday`) clears it off the
 board for that day only: `db.hidden` (same shape and keys, max 300), and a new day starts with nothing hidden.
 Each lane ends with "↺ Bring back N cleared" (`unhideLane`). Hiding doesn't touch the plan strip. ☆
 (`togglePin`) and ✕ go through `savePlan({ pins } | { hidden })`, optimistic on `queue`, whole list each time;
@@ -237,7 +248,7 @@ POST   /api/projects/:id/stages/:sid/progress  { value, note }  journeys only, s
 POST   /api/projects/:id/stages/:sid/move      { by: -1 | 1 } or { to }  reorder a stage (saved, no history entry)
 POST   /api/projects/:id/stages/:sid/tasks      { name }         add a task to a stage
 POST   /api/projects/:id/stages/:sid/tasks/:tid { done }         tick / untick
-PATCH  /api/projects/:id/stages/:sid/tasks/:tid { name }         rename (saved, no history entry)
+PATCH  /api/projects/:id/stages/:sid/tasks/:tid { name?, size? } rename (no history entry) / resize: size s|m|l|xl
 DELETE /api/projects/:id/stages/:sid/tasks/:tid                  remove a task (and its subtasks)
 POST   /api/projects/:id/stages/:sid/tasks/:tid/move    { by: -1 | 1 } or { to }  reorder (saved, no history entry)
 POST   /api/projects/:id/stages/:sid/tasks/:tid/subtasks       { name }   add a smaller task
@@ -260,24 +271,74 @@ POST   /api/grove/picks                  { type, slot }    lock in the next toke
 POST   /api/grove/spends                 { type, count, slot }  spend tokens: a count-hour timer; slot must equal spends.length
 POST   /api/grove/spends/:id/pause       { paused }        pause (bank) or resume a burning fire
 GET    /api/todos                                          [{ id, name, worth, createdAt, done, doneAt }]
-POST   /api/todos                        { name, worth? }  add a todo (worth 5–20, default 5); returns the list
+POST   /api/todos                        { name, worth? }  add a todo (worth 0–20, default 5); returns the list
 POST   /api/todos/:id                    { done }          tick (to the archive) / untick; returns the list
 PATCH  /api/todos/:id                    { name?, worth? } rename / re-worth (open or ticked); returns the list
 POST   /api/todos/:id/move               { to }            reorder among the open todos; returns the list
 DELETE /api/todos/:id                                      remove an open todo (ticked ones are refused)
-GET    /api/areas                                          [{ id, name, emoji, every, worth, createdAt, tends }]
-POST   /api/areas                        { name, emoji?, every, worth? }  plant a life area; returns the list
-PATCH  /api/areas/:id                    { name?, emoji?, every?, worth? }  edit; returns the list
-DELETE /api/areas/:id                                      uproot it (its tends leave the Grove)
-POST   /api/areas/:id/tends              { note? }         tend it now; returns the list
-DELETE /api/areas/:id/tends/:tid                           take a tend back; returns the list
+GET    /api/areas                                          [{ id, name, emoji, every, worth, createdAt, tends }]  read-only (Clearing removed)
+GET    /api/quests                                         [{ id, name, desc, createdAt, stints: [{ from, to }] }]
+POST   /api/quests                       { name, desc? }   add a quest (not picked); returns the list
+PATCH  /api/quests/:id                   { name?, desc? }  edit (its days stay); returns the list
+DELETE /api/quests/:id                                     remove it and its days; returns the list
+POST   /api/quests/:id/pick              { picked, date: "YYYY-MM-DD" }  pick (at most 2) or put down; returns the list
 GET    /api/plan/:date                                     Today board for that day: { date, pins, hidden, slots } ([] / {} if none)
 PUT    /api/plan/:date                   { pins?, hidden?, slots? } replace that day's pins (≤ 40), hidden keys (≤ 300) and/or timeline { key: [half-hour starts 0–23.5] } (≤ 40 blocks)
 GET    /api/journal                                        notebook pages: [{ id, title, body, createdAt, updatedAt }]
 POST   /api/journal                      { title }         new page
 PATCH  /api/journal/:id                  { title?, body? } rename / save writing (body ≤ 200,000 chars)
 DELETE /api/journal/:id                                    tear out a page
+GET    /api/mindspace                                      Mind Space trees: [{ id, rev, name, color, createdAt, updatedAt, nodes, links }]
+POST   /api/mindspace                    { name, color }   new tree (color is #rrggbb); returns it
+PUT    /api/mindspace/:id                { rev, name?, color?, nodes?, links? }  save a tree; rev must match (else 409); returns it with rev + 1
+DELETE /api/mindspace/:id                                  remove a tree
+POST   /api/mindspace/:id/move           { to }            reorder the trees (no rev change); returns { order: [ids] }
 ```
+
+**Mind Space.** For organizing thoughts only: **never connect it to Today, the plan, the Grove or trackers.**
+It lives apart in `data/mindspace.json` (`{ trees: [...] }`) with its own `loadMind`/`saveMind` (same tmp +
+rename queue, same exit-if-unreadable rule). A tree has `nodes: [{ id, kind, name, x, y, count? }]` (`x, y` is the
+middle of its box, in px from the middle of the sky; the name may be empty; max 300 × 200 chars; ids come from the client) and
+`links: [{ a, b, to }]` (`cleanLinks` drops dangling, self and repeated ones, and sets `to` to `b` when it isn't `a` or `b`).
+`to` is a link's **direction**, and **every link has one** (no undirected links, on purpose): new links point at `b`
+(where they were dragged to), older ones saved without `to` get `b` in memory at startup (`loadMind`), and the client
+reads it with `dirOf`. It's shown only while you hover a shape: every link into or out of it
+gets one still, lit chevron in its middle (`CHEVRON`, drawn `ARROW_SIZE` times bigger, none on links under `ARROW_MIN` px)
+pointing towards `to`. Travelling spots of light, a row of chevrons along the whole link, blinking (in a wave or all together),
+an arrow at the head end, and a tree-wide timed sequence (from roots, fan-ins arriving together) were all tried and removed on
+purpose. `hoverMind` (sky `pointerover` / `pointerleave`, not during link, pan or seed drags) sets `mind.hover`; `drawFlow`
+(called from `drawMindLinks`) puts `.mind-arrows` groups in `#mindFlow` (between the lines and the shapes). The selected link gets `#mindLinkBar` over its middle: `#mindTurn` (or A) runs `turnLink`,
+which only flips it between `a` and `b`; its icon (`TURN_SVG`) is an arrow rotated to point the way it will go. `#mindCut` cuts the link. UI: `#mindBtn` opens
+`#mindView`, hash `#mind`, with `mindOpen` / `mindReturnId` like the Todos view (every other open function and
+`setActive` call `closeMindSpace`). It's `position: fixed` under the topbar (`--mind-top`). State is `mind` in
+`app.js`, not `state`, and is loaded on first open, not in `init()`. Changes are applied to `mind.trees` first;
+then `saveTree(id)` sends the **whole tree** on `queue`, as it is when its turn comes (`mind.dirty`). `rev` guards
+against stale windows: on a 409 or 400, `reloadTrees` takes the server's version. If the server can't be reached,
+it keeps the change and retries every 5 s. Undo (⌘Z) covers thoughts and links, per tree, this session only:
+call `rememberTree(t)` **before** changing `nodes` or `links`. All drags go through `mind.drag` (`pan` / `node` /
+`link` / `seed`; `startMindDrag` → `moveMindDrag` → `dropMindDrag`, or `cancelMindDrag` on Esc) on window
+listeners. Don't use pointer capture or redraw on select (`selectMind` only toggles classes), or double-clicks
+miss their element. `drawMindLinks` draws lines under the rectangles (`#mindLinks`) and stars on top
+(`#mindJoints`), using `mind.sizes` measured in `renderThoughts`. Pan and zoom (`mind.views`) and undo aren't
+saved; the last open tree is kept in localStorage (`MIND_LAST`). `wheelMindNames` moves one tree per swipe and ignores
+trackpad momentum. The names reorder by hold-and-drag (`armHold` with `horizontal`, → `dropTree`, optimistic on `queue`);
+the order is that of `mind.trees` / the file, and `renderMindNames` is a no-op while `reorder` is active. The colour is `--mind` (`tintMind`), and `--lit` is its lighter shade, so dark colours still show.
+The backdrop is two canvases that don't animate on their own: a 400×200 nebula, built once and only recoloured,
+and the stars, redrawn on resize.
+**Kinds:** `MIND_KINDS` (in both files) sets each node's shape: `trigger` rectangle, `emotion` triangle, `thought`
+oval, `counterthought` octagon, `action` hexagon, `counteraction` parallelogram, `need` diamond, `consequence` pentagon. Older nodes have no `kind`: always read it with `kindOf` (missing = trigger). The code calls
+every node a "thought"; in UI text, "thought" is only the oval and "shape" means any of them. `pts` are a shape's
+corners in % of its box (none for the oval). They draw the triangle, octagon, hexagon, parallelogram, diamond and pentagon (`mindShape`, an SVG behind the
+name; the rectangle and oval are CSS) and tell `thoughtEdge` where links meet the outline, so a new shape must be
+convex and contain its box's middle. CSS grid shares (`.k-*`) keep names inside their shapes. The empty corners
+around those six ignore the pointer. Kind names show on hover via `data-tip` (CSS `::before`) on the `#mindSeeds` dock only; shapes in the sky have no kind label, on purpose. `mind.kind`
+(session only, lit in `#mindSeeds`) is the kind used last: double-clicks use it. A link star dropped anywhere but on
+another shape adds nothing (making a new linked shape that way was removed on purpose).
+Kinds with `bright: true` in `app.js` (counterthought and counteraction) always have a brighter outline, and so does
+every link on them (`--bright`, and the `bright` class on their nodes, dock icons, links and joints). They must stay
+brighter when hovered or selected. The outline styles only cover shapes drawn by `mindShape`.
+**Counts:** there is no counter any more (the ＋ was removed on purpose). Older nodes may carry `count`; the server
+still keeps it (capped at `MAX_MIND_COUNT`) so saved values aren't lost, and the app ignores it.
 
 **The notebook (journal).** Kept apart from trackers in `data/journal.json` (`{ pages: [...] }`),
 with its own `loadJournal`/`saveJournal` (same tmp + rename queue, same exit-if-unreadable rule).
@@ -346,6 +407,8 @@ error text for me to read.
 - Update `README.md` when behaviour or the templates format changes.
 - If you add a field to projects, existing records in `projects.json` won't have it, so handle
   `undefined` gracefully (as the code already does for `archived` and `tasks`).
+- The topbar is nearly full. Below 1600px its buttons sit closer together, and below 1430px they drop their icons
+  (`style.css`). If you add a button, check that the two groups don't overlap at 1280 and 1440px with counts showing.
 - Check changes at laptop window sizes. The existing small-screen handling (`Flask.layout()`)
   can stay, but it only matters for a narrow browser
   window, not phones.

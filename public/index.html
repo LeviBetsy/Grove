@@ -44,7 +44,7 @@
       <span class="todo-sign-name">Today</span>
       <span class="todo-sign-count" id="todayCount"></span>
     </button>
-    <!-- Journeys, Routines, Todos, Clearing: one row of menu buttons (app.js renderJourneysMenu / renderRoutinesMenu) -->
+    <!-- Journeys, Routines, Todos, Quest, Mind Space: one row of menu buttons (app.js renderJourneysMenu / renderRoutinesMenu) -->
     <nav class="menus nav-menus" aria-label="Trackers">
       <div class="menu-wrap">
         <button class="btn btn-ghost small menu-btn" id="journeysBtn" aria-haspopup="true" aria-expanded="false" aria-pressed="false">
@@ -65,10 +65,15 @@
         <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 6.5l1.6 1.6L8.6 5M4 12.5l1.6 1.6 3-3.1M4 18.5l1.6 1.6 3-3.1" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 7h8M12 13h8M12 19h6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
         Todos <span class="count" id="todoCount"></span>
       </button>
-      <!-- The Clearing: the parts of life around you, each with a loose rhythm (app.js openClearing) -->
-      <button type="button" class="btn btn-ghost small menu-btn" id="clearingBtn" aria-pressed="false" title="Clearing">
-        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 21v-9" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M12 13C12 8 8.5 5.5 4 5.5 4 10 7.5 13 12 13zM12 11c0-4 3-6.5 8-6.5 0 4-3 6.5-8 6.5z" fill="currentColor"/><path d="M6 21h12" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
-        Clearing <span class="count" id="clearingCount"></span>
+      <!-- Quest: things you want to fulfill in yourself, one or two picked at a time (app.js openQuests) -->
+      <button type="button" class="btn btn-ghost small menu-btn" id="questBtn" aria-pressed="false" title="Quest">
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M21 3h-5l-7.500 7.500 5 5L21 8z" fill="currentColor"/><path d="M5.500 10.500l8 8M8.500 15.500 4 20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
+        Quest
+      </button>
+      <!-- Mind Space: constellations of thoughts, apart from everything else (app.js openMindSpace) -->
+      <button type="button" class="btn btn-ghost small menu-btn" id="mindBtn" aria-pressed="false" title="Mind Space: a night sky for your thoughts">
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M5 18 10 9l6 5 3-9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><circle cx="5" cy="18" r="2.4" fill="currentColor"/><circle cx="10" cy="9" r="2.4" fill="currentColor"/><circle cx="16" cy="14" r="2.4" fill="currentColor"/><circle cx="19" cy="5" r="2.4" fill="currentColor"/></svg>
+        Mind Space
       </button>
     </nav>
     <div class="menus side-menus">
@@ -178,6 +183,8 @@
             <p class="today-date" id="todayDate"></p>
             <p class="today-sum" id="todaySum"></p>
           </div>
+          <!-- a reminder of the picked quests, names only (app.js renderTodayQuest) -->
+          <section class="today-quest" id="todayQuest" aria-label="The quests you're on" hidden></section>
           <section class="today-plan" aria-label="Today's plan">
             <ul class="today-plan-list" id="todayPlan"></ul>
             <p class="today-plan-empty" id="todayPlanEmpty">Pin things with ☆ to plan your day</p>
@@ -199,16 +206,11 @@
                 <button type="submit" class="btn btn-gold small">Add</button>
               </form>
             </section>
-            <section class="lane" id="laneClearing">
-              <h2><span aria-hidden="true">🌿</span> Clearing <small class="lane-count"></small></h2>
-              <ul class="lane-list"></ul>
-            </section>
           </div>
           </div>
           <!-- The day planner: drag anything from the plan or the lanes onto a half-hour slot (app.js renderDay) -->
           <aside class="day-plan" aria-label="Day planner">
-            <h2><span aria-hidden="true">🕯</span> The day <small id="dayCount"></small></h2>
-            <p class="day-hint">Drag things onto a half hour</p>
+            <h2><span aria-hidden="true">🕯</span> The day</h2>
             <div class="day-scroll" id="dayScroll">
               <ol class="day-hours" id="dayHours"></ol>
               <div class="day-now" id="dayNow" hidden></div>
@@ -237,35 +239,80 @@
         </div>
       </div>
 
-      <!-- The Clearing: you in the middle, the parts of your life around you. Each droops as the days
-           since you last tended it pass its rhythm ("about every N days"). Never dies, no streaks. -->
-      <div class="clearing-view" id="clearingView" hidden>
-        <div class="clearing-head">
-          <h1>Clearing</h1>
-          <p class="clearing-sum" id="clearingSum"></p>
+      <!-- Quest: what you want to fulfill in yourself. The one or two quests you're on sit on top, each
+           with the days it's been picked, and stay picked until you put them down. Lists: app.js renderQuests -->
+      <div class="todo-view" id="questView" hidden>
+        <div class="todo-board">
+          <div class="todo-paper">
+            <div class="todo-head">
+              <h1>Quest</h1>
+              <p class="todo-sum" id="questSum"></p>
+            </div>
+            <div class="quest-slots" id="questSlots"></div>
+            <form class="quest-form" id="questForm" autocomplete="off">
+              <div class="quest-form-row">
+                <input class="quest-input" name="name" type="text" maxlength="60" placeholder="A quest to fulfill…" aria-label="New quest" />
+                <button type="submit" class="btn btn-gold small">Add</button>
+              </div>
+              <textarea class="quest-input quest-desc" name="desc" maxlength="1000" rows="2" placeholder="Describe it: why it matters, and what fulfilling it looks like (shows when you hover over it)" aria-label="Description"></textarea>
+            </form>
+            <ul class="todo-list" id="questList" aria-label="Your other quests"></ul>
+          </div>
         </div>
-        <div class="clearing-stage" id="clearingStage">
-          <svg class="clearing-lines" id="clearingLines" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"></svg>
-          <canvas class="clearing-hero" id="clearingHero"></canvas>
-          <div class="clearing-plants" id="clearingPlants"></div>
-          <div class="area-pop" id="areaPop" hidden></div>
-          <div class="float-layer" id="clearingFloat"></div>
+      </div>
+
+      <!-- Mind Space: a full-window night sky. One tree (constellation) at a time: rectangles you name, drag
+           and link. Tree names run along the top; scroll over them to travel. Kept in data/mindspace.json. -->
+      <div class="mind-view" id="mindView" hidden>
+        <div class="mind-backdrop" aria-hidden="true">
+          <canvas class="mind-nebula" id="mindNebula"></canvas>
+          <canvas class="mind-stars" id="mindStars"></canvas>
+          <div class="mind-shade"></div>
         </div>
-        <div class="clearing-new">
-          <div class="clearing-chips" id="clearingChips"></div>
-          <form class="clearing-form" id="clearingForm" autocomplete="off">
-            <input id="areaEmoji" class="area-emoji-input" type="text" maxlength="8" placeholder="🌱" aria-label="Emoji (optional)" />
-            <input id="areaName" type="text" maxlength="60" placeholder="Another part of your life…" aria-label="New area name" />
-            <label class="area-every-label">about every
-              <input id="areaEvery" type="number" min="1" max="60" value="3" aria-label="Days between tends" />
-              days</label>
-            <button type="submit" class="btn btn-gold small">Plant</button>
+        <header class="mind-head">
+          <div class="mind-names" id="mindNames" title="Scroll to travel between trees">
+            <div class="mind-track" id="mindTrack"></div>
+          </div>
+          <button type="button" class="btn btn-ghost small mind-new" id="mindNewBtn">＋ New tree</button>
+          <form class="mind-form" id="mindForm" autocomplete="off" hidden>
+            <p class="eyebrow" id="mindFormTitle"></p>
+            <input class="pop-input" id="mindFormName" type="text" maxlength="60" placeholder="Name this tree…" aria-label="Tree name" />
+            <div class="mind-swatches" id="mindSwatches" role="radiogroup" aria-label="Tree colour"></div>
+            <div class="pop-actions">
+              <button type="button" class="btn btn-ghost small btn-danger-text" id="mindFormDelete">Remove tree</button>
+              <span class="grow"></span>
+              <button type="button" class="btn btn-ghost small" id="mindFormCancel">Cancel</button>
+              <button type="submit" class="btn btn-gold small" id="mindFormSave"></button>
+            </div>
           </form>
+        </header>
+        <div class="mind-sky" id="mindSky">
+          <!-- the trees on either side, far off -->
+          <svg class="mind-ghost left" id="mindGhostLeft" aria-hidden="true"></svg>
+          <svg class="mind-ghost right" id="mindGhostRight" aria-hidden="true"></svg>
+          <!-- 0,0 is the middle of the sky; app.js pans and zooms #mindWorld -->
+          <div class="mind-tree" id="mindTree">
+            <div class="mind-world" id="mindWorld">
+              <svg class="mind-links" id="mindLinks" width="1" height="1"></svg>
+              <!-- lit chevron arrows on the hovered shape's links that have a direction (drawFlow in app.js) -->
+              <svg class="mind-links mind-flow" id="mindFlow" width="1" height="1" aria-hidden="true"></svg>
+              <div id="mindNodes"></div>
+              <svg class="mind-links mind-joints" id="mindJoints" width="1" height="1" aria-hidden="true"></svg>
+              <!-- over the selected link's middle: its direction (none → one way → the other → none) and cutting it -->
+              <div class="mind-linkbar" id="mindLinkBar" hidden>
+                <button type="button" class="mind-turn" id="mindTurn" title="Turn the direction around (A)" aria-label="Turn the direction around"></button>
+                <button type="button" class="mind-cut" id="mindCut" title="Cut this link (Delete)" aria-label="Cut this link"></button>
+              </div>
+            </div>
+          </div>
+          <div class="mind-empty" id="mindEmpty" hidden></div>
         </div>
-        <div class="panel clearing-log-panel">
-          <div class="panel-head"><h2>Clearing log</h2></div>
-          <ol class="log" id="clearingLog"></ol>
-        </div>
+        <footer class="mind-dock" id="mindDock">
+          <!-- one per kind: trigger, emotion, thought, counterthought, action, counteraction, need, consequence (drawn from MIND_KINDS in app.js) -->
+          <div class="mind-seeds" id="mindSeeds" role="group" aria-label="Shapes"></div>
+          <p class="mind-hint">Drag a shape into the sky · double-click to add or rename · drag a star onto another shape to link them · ⌘Z to undo</p>
+          <button type="button" class="btn btn-ghost small" id="mindFit" title="Bring the whole tree into view">Fit</button>
+        </footer>
       </div>
     </section>
 
@@ -431,6 +478,9 @@
       </section>
     </div>
   </dialog>
+
+  <!-- a quest's description, shown while its name is hovered (app.js showQuestTip) -->
+  <div class="quest-tip" id="questTip" role="tooltip" hidden></div>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 

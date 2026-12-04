@@ -67,7 +67,8 @@ button, input { font: inherit; color: inherit; }
   background: radial-gradient(circle at 38% 35%, #fffbe6 0%, #f6edc4 55%, #e3d49c 100%);
   box-shadow: 0 0 60px 20px rgba(255, 244, 196, 0.18), 0 0 160px 60px rgba(160, 230, 200, 0.08);
 }
-.trees { position: absolute; left: -3%; width: 106%; bottom: 0; transition: transform 0.6s ease-out; }
+/* overflow: visible so tall trees aren't clipped where the short boxes (34vh near) cut off the viewBox top */
+.trees { position: absolute; left: -3%; width: 106%; bottom: 0; overflow: visible; transition: transform 0.6s ease-out; }
 .layer-far { height: 62vh; opacity: 0.9; filter: brightness(var(--tree-far)); }
 .layer-mid { height: 50vh; filter: brightness(var(--tree-mid)); }
 .layer-near { height: 34vh; filter: brightness(var(--tree-near)); }
@@ -175,6 +176,15 @@ button, input { font: inherit; color: inherit; }
   font-family: var(--font-body); font-size: 12px; font-weight: 800; text-shadow: none; font-variant-numeric: tabular-nums;
 }
 .todo-sign-count:empty { display: none; }
+/* laptop widths: the buttons sit closer together, then drop their icons, so the two groups never overlap */
+@media (max-width: 1600px) {
+  .topbar { gap: 8px; padding-inline: 14px; }
+  .topbar .menus { gap: 3px; }
+  .topbar .btn.menu-btn { padding-inline: 9px; }
+}
+@media (max-width: 1430px) {
+  .topbar .menu-btn > svg { display: none; }
+}
 
 .new-form { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
 .new-form input {
@@ -334,6 +344,67 @@ button, input { font: inherit; color: inherit; }
 .todo-done time { min-width: 52px; text-align: right; font-size: 12px; font-weight: 700; color: rgba(44, 37, 25, 0.42); white-space: nowrap; }
 .todo-empty { padding: 8px 4px; font-family: 'Newsreader', Georgia, serif; font-style: italic; font-size: 17px; color: rgba(44, 37, 25, 0.42); }
 
+/* ---------------- Quest: the same noticeboard, with the one or two picked quests as cards on top ---------------- */
+.quest-sword { display: block; flex-shrink: 0; overflow: visible; }
+.quest-slots { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-bottom: 20px; }
+.quest-slot {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-height: 196px;
+  padding: 16px 16px 10px; border: 1px solid rgba(79, 125, 76, 0.35); border-radius: 10px;
+  background: #e6efd2; box-shadow: 0 2px 5px rgba(44, 37, 25, 0.16);
+}
+.quest-slot.fresh { animation: questPop 0.9s ease; }
+@keyframes questPop { from { background: #f8e4a0; } to { background: #e6efd2; } }
+.quest-slot.empty {
+  align-items: center; justify-content: center; text-align: center;
+  border: 2px dashed rgba(44, 37, 25, 0.2); background: none; box-shadow: none;
+  font-family: 'Newsreader', Georgia, serif; font-style: italic; font-size: 17px; color: rgba(44, 37, 25, 0.55);
+}
+.quest-slot.empty p { margin: 0; }
+.quest-slot.empty .quest-sword { filter: grayscale(1); opacity: 0.25; }
+.quest-name { min-width: 0; overflow-wrap: anywhere; border-radius: 4px; }
+.quest-name[data-quest-tip] { cursor: help; }
+.quest-name:focus-visible { outline: 2px solid var(--gold-deep); outline-offset: 2px; }
+.quest-slot .quest-name { font-family: var(--font-display); font-weight: 700; font-size: 22px; line-height: 1.2; }
+.quest-days { margin: 0; font-size: 14px; font-weight: 800; color: var(--leaf); }
+.quest-days b { font-family: var(--font-display); font-size: 30px; line-height: 1; font-variant-numeric: tabular-nums; }
+.quest-slot-foot { display: flex; align-items: center; gap: 2px; width: 100%; margin-top: auto; }
+.quest-slot-foot .grow { flex: 1; }
+.quest-plain {
+  border: 0; border-radius: 999px; padding: 6px 12px; background: rgba(44, 37, 25, 0.08); cursor: pointer;
+  font-size: 13px; font-weight: 800; color: rgba(44, 37, 25, 0.72); transition: background 0.15s, color 0.15s;
+}
+.quest-plain:hover { background: rgba(44, 37, 25, 0.15); color: var(--paper-ink); }
+.quest-plain:focus-visible { outline: 2px solid var(--gold-deep); outline-offset: 1px; }
+/* the add form, and the ✎ form that takes a quest's place */
+.quest-form { display: grid; gap: 8px; width: 100%; }
+#questForm { padding-bottom: 16px; margin-bottom: 4px; border-bottom: 2px dashed rgba(44, 37, 25, 0.18); }
+.quest-form-row { display: flex; align-items: center; gap: 10px; }
+.quest-form-row.end { justify-content: flex-end; gap: 6px; }
+.quest-input {
+  flex: 1; width: 100%; min-width: 0; padding: 6px 2px;
+  border: none; border-bottom: 2px solid rgba(44, 37, 25, 0.15); border-radius: 0; outline: none; background: none;
+  font-family: 'Newsreader', Georgia, serif; font-size: 19px; color: var(--paper-ink); caret-color: #b8402f;
+  transition: border-color 0.2s;
+}
+/* starts roomy, grows with the text (where the browser can), and can still be dragged taller */
+.quest-desc {
+  min-height: 150px; max-height: 50vh; padding: 10px 12px; border-radius: 6px 6px 0 0; background: rgba(44, 37, 25, 0.04);
+  font-size: 18px; line-height: 1.45; resize: vertical; field-sizing: content;
+}
+.quest-edit .quest-desc { min-height: 190px; }
+.quest-slot:has(.quest-edit) { grid-column: 1 / -1; } /* a picked quest's card takes the full width while it's edited */
+.quest-input::placeholder { color: rgba(44, 37, 25, 0.45); }
+.quest-input:focus { border-bottom-color: rgba(217, 166, 58, 0.8); }
+.quest-row { padding: 8px 4px; border-bottom: 1px solid var(--rule); }
+.quest-row .quest-name { font-family: 'Newsreader', Georgia, serif; font-size: 19px; line-height: 1.35; }
+/* a quest's description, next to its hovered name */
+.quest-tip {
+  position: fixed; z-index: 40; width: max-content; max-width: min(440px, calc(100vw - 16px)); padding: 12px 16px;
+  border: 1px solid rgba(90, 56, 32, 0.4); border-radius: 8px; background: #fffaf0; color: #2c2519;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.4); pointer-events: none;
+  font-family: 'Newsreader', Georgia, serif; font-size: 16px; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere;
+}
+
 /* ---------------- Today: the home board, four paper lanes and a pinned plan on wood ---------------- */
 .today-sign { transform: rotate(1.5deg); }
 .today-view { width: min(1440px, 100%); align-self: flex-start; }
@@ -355,6 +426,20 @@ button, input { font: inherit; color: inherit; }
   background: #f4ecd6; color: var(--paper-ink); font-size: 13px; font-weight: 800; box-shadow: inset 0 0 0 1px rgba(44, 37, 25, 0.25);
 }
 
+/* the reminder of the picked quests: just their names */
+.today-quest {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin-bottom: 16px; padding: 8px 14px; border-radius: 4px;
+  background: #e6efd2; color: var(--paper-ink); box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+}
+.today-quest h2 { margin: 0 4px 0 0; font-family: var(--font-body); font-size: 13px; font-weight: 800; color: var(--leaf); }
+.today-quest-name {
+  min-width: 0; padding: 3px 12px; border: 0; border-radius: 999px; background: rgba(79, 125, 76, 0.16); cursor: pointer; text-align: left;
+  font-family: var(--font-display); font-weight: 700; font-size: 17px; line-height: 1.3; color: inherit; overflow-wrap: anywhere;
+  transition: background 0.15s;
+}
+.today-quest-name:hover { background: rgba(79, 125, 76, 0.28); }
+.today-quest-name:focus-visible { outline: 2px solid var(--gold-deep); outline-offset: 1px; }
+
 /* the plan strip: pinned things, in pin order */
 .today-plan {
   position: relative; margin-bottom: 14px; padding: 12px 14px; border-radius: 4px;
@@ -375,8 +460,8 @@ button, input { font: inherit; color: inherit; }
 .today-plan-empty { margin: 2px 0; text-align: center; font-family: 'Newsreader', Georgia, serif; font-style: italic; font-size: 17px; color: rgba(44, 37, 25, 0.5); }
 .today-plan .trow { border-bottom: 1px dashed var(--rule); }
 
-/* the four lanes */
-.today-lanes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; align-items: start; }
+/* the three lanes */
+.today-lanes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-items: start; }
 .lane {
   display: flex; flex-direction: column; min-width: 0; padding: 12px 12px 10px; border-radius: 4px;
   background: radial-gradient(800px 500px at 70% 10%, #fbf6e8, #f4ecd6 70%); color: var(--paper-ink);
@@ -392,6 +477,7 @@ button, input { font: inherit; color: inherit; }
   max-height: max(300px, calc(100vh - 380px)); overflow-y: auto;
   scrollbar-width: thin; scrollbar-color: rgba(44, 37, 25, 0.2) transparent;
 }
+.today-quest:not([hidden]) ~ .today-lanes .lane-list { max-height: max(300px, calc(100vh - 440px)); } /* room for the reminder */
 .lane-empty { padding: 8px 4px; font-family: 'Newsreader', Georgia, serif; font-style: italic; font-size: 16px; color: rgba(44, 37, 25, 0.45); }
 .lane-unhide { padding: 6px 2px 2px; }
 .lane-unhide button {
@@ -454,10 +540,6 @@ button, input { font: inherit; color: inherit; }
 .trow.done .trow-main, .trow.done .trow-bar { opacity: 0.5; }
 .trow.done .trow-label { text-decoration: line-through; text-decoration-color: rgba(79, 125, 76, 0.7); }
 .trow .todo-worth-tag { flex-shrink: 0; padding: 1px 6px; font-size: 11px; }
-.thirst-tag { flex-shrink: 0; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 800; }
-.thirst-tag.fresh { color: var(--leaf); background: rgba(79, 125, 76, 0.12); }
-.thirst-tag.thirsty { color: #8a5d12; background: rgba(245, 211, 107, 0.4); }
-.thirst-tag.parched { color: #6b5320; background: rgba(181, 154, 82, 0.35); }
 /* routine early-bonus tag on the Today board */
 .bonus-tag { flex-shrink: 0; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 800; white-space: nowrap;
   color: #8a5d12; background: rgba(245, 211, 107, 0.4); }
@@ -467,10 +549,6 @@ button, input { font: inherit; color: inherit; }
 .trow[draggable='true'] { cursor: grab; }
 .today-view.dragging .trow-hide { opacity: 0; }
 .today-plan.drop-target { box-shadow: 0 0 0 3px var(--gold-deep), 0 2px 6px rgba(0, 0, 0, 0.3); }
-.trow-time {
-  flex-shrink: 0; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 800; white-space: nowrap;
-  color: #6b3f1d; background: rgba(217, 166, 58, 0.22);
-}
 
 /* the day planner: a paper column of half hours, 30-minute blocks, a red line at now */
 .day-plan {
@@ -479,12 +557,8 @@ button, input { font: inherit; color: inherit; }
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
 }
 .day-plan h2 {
-  display: flex; align-items: baseline; gap: 6px; margin: 0; font-family: var(--font-display); font-size: 20px;
-}
-.day-plan h2 small { font-family: var(--font-body); font-size: 13px; font-weight: 800; color: rgba(44, 37, 25, 0.45); }
-.day-hint {
-  margin: 2px 0 0; padding-bottom: 8px; border-bottom: 2px dashed rgba(44, 37, 25, 0.18);
-  font-family: 'Newsreader', Georgia, serif; font-style: italic; font-size: 14px; color: rgba(44, 37, 25, 0.5);
+  display: flex; align-items: baseline; gap: 6px; margin: 0; padding-bottom: 8px; border-bottom: 2px dashed rgba(44, 37, 25, 0.18);
+  font-family: var(--font-display); font-size: 20px;
 }
 .day-scroll {
   position: relative; height: max(360px, calc(100vh - 230px)); overflow-y: auto; margin-top: 4px; padding-right: 2px;
@@ -512,7 +586,6 @@ button, input { font: inherit; color: inherit; }
 .day-block.lane-routines { --lane: #d9a63a; }
 .day-block.lane-journeys { --lane: #4a7fa8; }
 .day-block.lane-todos { --lane: #b8602f; }
-.day-block.lane-clearing { --lane: #4f7d4c; }
 .day-block.done { opacity: 0.55; }
 .day-block.done .day-open { text-decoration: line-through; text-decoration-color: rgba(79, 125, 76, 0.7); }
 .day-icon { flex-shrink: 0; font-size: 13px; line-height: 1; }
@@ -546,120 +619,283 @@ button, input { font: inherit; color: inherit; }
   .day-plan { position: static; }
 }
 
-/* ---------------- The Clearing: the hero in the middle, the parts of life around it ---------------- */
-.clearing-view { width: min(1000px, 100%); align-self: flex-start; display: flex; flex-direction: column; gap: 18px; }
-.clearing-head { text-align: center; }
-.clearing-head h1 { font-family: var(--font-display); font-size: clamp(30px, 5vw, 46px); margin: 0; line-height: 1.1; text-shadow: 0 2px 18px rgba(0, 0, 0, 0.5); }
-.clearing-sum { margin: 6px auto 0; max-width: 640px; font-size: 15px; color: var(--ink); text-shadow: 0 1px 6px rgba(0, 0, 0, 0.8); }
-.clearing-stage {
-  position: relative; height: clamp(440px, 62vh, 600px);
-  border-radius: 50%; /* a round clearing in the trees */
-  background: radial-gradient(closest-side, rgba(127, 216, 138, 0.13), rgba(9, 26, 22, 0.55) 70%, transparent);
-}
-.clearing-lines { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
-.clearing-lines line { stroke-width: 2; stroke-linecap: round; transition: stroke 0.4s, opacity 0.4s; }
-.clearing-lines .fresh { stroke: var(--moss-hi); opacity: 0.55; }
-.clearing-lines .thirsty { stroke: var(--gold); opacity: 0.35; stroke-dasharray: 6 6; }
-.clearing-lines .parched { stroke: #b59a52; opacity: 0.22; stroke-dasharray: 2 8; }
-.clearing-hero {
-  position: absolute; left: 50%; top: 50%; width: 64px; height: 84px; transform: translate(-50%, -50%);
-  image-rendering: pixelated; pointer-events: none;
-  filter: drop-shadow(0 4px 0 rgba(0, 0, 0, 0.25)) drop-shadow(0 0 14px rgba(255, 240, 160, 0.35));
-  animation: heroBreathe 3.2s ease-in-out infinite;
-}
-@keyframes heroBreathe { 0%, 100% { transform: translate(-50%, -50%); } 50% { transform: translate(-50%, calc(-50% - 3px)); } }
-.clearing-plants { position: absolute; inset: 0; }
-.area-plant {
-  position: absolute; transform: translate(-50%, -50%);
-  display: flex; flex-direction: column; align-items: center; gap: 1px;
-  width: 132px; padding: 6px 4px 8px; border: 1px solid transparent; border-radius: 16px;
-  background: none; cursor: pointer; text-align: center;
-  transition: background 0.2s, border-color 0.2s, transform 0.2s;
-}
-.area-plant:hover { background: rgba(255, 255, 255, 0.06); transform: translate(-50%, calc(-50% - 2px)); }
-.area-plant:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
-.area-plant.open { background: rgba(127, 216, 138, 0.1); border-color: rgba(127, 216, 138, 0.4); }
-.area-art { position: relative; display: block; image-rendering: pixelated; filter: drop-shadow(0 3px 0 rgba(0, 0, 0, 0.3)); }
-.area-art svg { display: block; overflow: visible; }
-.sprout-top { transform-origin: 8px 14px; transition: transform 0.6s cubic-bezier(0.34, 1.56, 0.64, 1); }
-.area-emoji {
-  position: absolute; right: -6px; bottom: 2px; font-size: 18px; line-height: 1;
-  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.6));
-}
-.area-name { font-weight: 800; font-size: 14px; color: var(--ink); text-shadow: 0 1px 6px rgba(0, 0, 0, 0.9); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.area-when { font-size: 12px; font-weight: 700; color: var(--muted); text-shadow: 0 1px 6px rgba(0, 0, 0, 0.9); }
-.area-plant.parched .area-art { filter: drop-shadow(0 3px 0 rgba(0, 0, 0, 0.3)) saturate(0.7) brightness(0.9); }
-/* the few that have waited longest: a soft glow, a suggestion and not an order */
-.area-plant.needs .area-art::before {
-  content: ''; position: absolute; inset: -6px -10px 10px; border-radius: 50%; z-index: -1;
-  background: radial-gradient(closest-side, rgba(110, 190, 255, 0.35), transparent);
-  animation: thirstGlow 2.6s ease-in-out infinite;
-}
-.area-plant.needs .area-when { color: #9fd3ff; }
-@keyframes thirstGlow { 0%, 100% { opacity: 0.5; } 50% { opacity: 1; } }
-.area-plant.perk .area-art { animation: perk 0.7s cubic-bezier(0.34, 1.56, 0.64, 1); }
-@keyframes perk { 0% { transform: scale(1, 1); } 30% { transform: scale(0.9, 1.15) translateY(-6px); } 100% { transform: scale(1, 1); } }
-
-/* the card for one area: tend it, see the last few tends, edit */
-.area-pop {
-  position: absolute; z-index: 5; width: 290px; transform: translate(62px, -50%);
-  padding: 14px 16px; border-radius: 16px; border: 1px solid var(--panel-border);
-  background: rgba(9, 26, 22, 0.94); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
-  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.5);
-  display: grid; gap: 10px;
-}
-.area-pop.to-left { transform: translate(calc(-100% - 62px), -50%); }
-.area-pop { grid-template-columns: minmax(0, 1fr); } /* the note box shrinks to fit the card */
-.pop-head { display: flex; align-items: center; gap: 4px; }
-.pop-head b { flex: 1; font-family: var(--font-display); font-size: 20px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pop-meta { margin: 0; font-size: 13px; color: var(--muted); }
-.area-tend, .pop-row { display: flex; align-items: center; gap: 8px; }
-.pop-row { font-size: 14px; color: var(--muted); }
-.pop-input, .pop-num, .area-emoji-input, .clearing-form input {
-  min-width: 0; padding: 7px 12px; border-radius: 10px;
+/* ---------------- small form bits (used by Mind Space's tree form) ---------------- */
+.pop-input {
+  flex: 1; min-width: 0; padding: 7px 12px; border-radius: 10px;
   border: 1px solid var(--panel-border); background: rgba(0, 0, 0, 0.3); outline: none;
   transition: border-color 0.2s, box-shadow 0.2s;
 }
-.pop-input { flex: 1; }
-.pop-num, .area-every-label input { width: 64px; text-align: center; }
-.area-emoji-input { width: 48px; text-align: center; padding-inline: 4px; }
-.pop-input:focus, .pop-num:focus, .area-emoji-input:focus, .clearing-form input:focus { border-color: rgba(245, 211, 107, 0.6); box-shadow: 0 0 0 3px rgba(245, 211, 107, 0.15); }
-.pop-input::placeholder, .clearing-form input::placeholder { color: var(--faint); }
-.chip-row { flex-wrap: wrap; gap: 6px; }
-.mini-chip {
-  position: relative; padding: 4px 10px; border-radius: 999px; cursor: pointer;
-  border: 1px solid var(--panel-border); background: rgba(255, 255, 255, 0.05);
-  font-size: 13px; font-weight: 700; color: var(--muted);
-}
-.mini-chip:hover { color: var(--ink); border-color: rgba(127, 216, 138, 0.4); }
-.mini-chip input { position: absolute; opacity: 0; pointer-events: none; }
-.mini-chip:has(input:checked) { background: rgba(127, 216, 138, 0.18); border-color: rgba(127, 216, 138, 0.55); color: var(--ink); }
-.mini-chip:has(input:focus-visible) { outline: 2px solid var(--gold); outline-offset: 2px; }
+.pop-input:focus { border-color: rgba(245, 211, 107, 0.6); box-shadow: 0 0 0 3px rgba(245, 211, 107, 0.15); }
+.pop-input::placeholder { color: var(--faint); }
 .pop-actions { display: flex; align-items: center; gap: 6px; }
 .pop-actions .grow { flex: 1; }
-.pop-tends { list-style: none; margin: 0; padding: 8px 0 0; border-top: 1px solid var(--panel-border); display: grid; gap: 2px; }
-.pop-tends li { display: grid; grid-template-columns: 76px 1fr auto; align-items: center; gap: 8px; font-size: 13px; }
-.pop-tends time { color: var(--faint); font-weight: 700; }
-.pop-tends span { overflow-wrap: anywhere; }
-.pop-tends .icon-btn { font-size: 15px; padding: 2px 6px; }
 
-/* plant a new area: ideas, or your own */
-.clearing-new { display: grid; justify-items: center; gap: 10px; }
-.clearing-chips { display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap; font-size: 14px; }
-.clearing-chips:empty { display: none; }
-.clearing-chip {
-  padding: 6px 12px; border-radius: 999px; cursor: pointer;
-  border: 1px dashed rgba(127, 216, 138, 0.4); background: rgba(8, 24, 20, 0.6);
-  font-size: 14px; font-weight: 700; color: var(--ink);
-  transition: transform 0.15s, background 0.2s, border-color 0.2s;
+/* ---------------- Mind Space: constellations of thoughts ---------------- */
+/* Covers the window under the topbar. --mind is the open tree's colour and --mind-top the topbar's
+   height (both set in app.js); --lit is the colour lightened, so dark colours still glow, and --bright
+   is lighter still, for counterthoughts, counteractions and their links. */
+.mind-view {
+  --mind: #3ef2c4; --lit: color-mix(in srgb, var(--mind) 55%, #fff); --bright: color-mix(in srgb, var(--mind) 18%, #fff);
+  --font-sky: 'Avenir Next Condensed', 'Futura', 'Arial Narrow', var(--font-body);
+  position: fixed; inset: 0; z-index: 2; padding-top: var(--mind-top, 64px);
+  display: flex; flex-direction: column; overflow: hidden;
+  background: #04070f; color: #f1f6fb;
+  user-select: none; -webkit-user-select: none;
 }
-.clearing-chip small { color: var(--muted); font-weight: 600; margin-left: 2px; }
-.clearing-chip:hover { transform: translateY(-1px); border-style: solid; background: rgba(127, 216, 138, 0.12); }
-.clearing-chip:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
-.clearing-form { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: center; }
-.clearing-form #areaName { width: 260px; }
-.area-every-label { display: flex; align-items: center; gap: 6px; font-size: 14px; color: var(--muted); text-shadow: 0 1px 4px rgba(0, 0, 0, 0.7); }
-.clearing-log-panel { margin-bottom: 60px; }
+.mind-backdrop { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.mind-nebula, .mind-stars { position: absolute; left: 0; top: 0; width: 130%; height: 100%; transition: transform 0.9s cubic-bezier(0.2, 0.75, 0.2, 1); }
+.mind-shade {
+  position: absolute; inset: 0;
+  background:
+    linear-gradient(180deg, rgba(2, 4, 10, 0.75) 0%, transparent 26%, transparent 78%, rgba(2, 4, 10, 0.7) 100%),
+    radial-gradient(ellipse at 50% 55%, transparent 45%, rgba(2, 4, 10, 0.6) 100%);
+}
+
+/* the names: the open one big in the middle, its neighbours small on either side */
+.mind-head { position: relative; z-index: 3; flex-shrink: 0; }
+.mind-names {
+  height: 104px; overflow: hidden; cursor: ew-resize;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 16%, #000 84%, transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 16%, #000 84%, transparent);
+}
+.mind-track {
+  position: relative; display: flex; align-items: center; gap: 56px; width: max-content; height: 100%;
+  transition: transform 0.55s cubic-bezier(0.2, 0.75, 0.2, 1);
+}
+.mind-item { position: relative; display: flex; align-items: center; }
+.mind-name {
+  position: relative; padding: 4px 6px 16px; border: 0; background: none; cursor: pointer; white-space: nowrap;
+  font-family: var(--font-sky); font-weight: 500; font-size: 19px; line-height: 1.1;
+  letter-spacing: 0.04em; text-transform: uppercase;
+  color: rgba(214, 226, 238, 0.62); text-shadow: 0 2px 6px rgba(0, 0, 0, 0.9);
+  transition: color 0.2s;
+}
+.mind-name:hover { color: #fff; }
+.mind-name:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; border-radius: 4px; }
+.mind-item.on .mind-name { font-size: 42px; padding-bottom: 20px; color: color-mix(in srgb, var(--mind) 40%, #e6eef6); }
+.mind-item.on.long .mind-name { font-size: 27px; }
+/* a slim notched bar under each name, in the tree's colour */
+.mind-name::before, .mind-name::after {
+  content: ''; position: absolute; left: 50%; bottom: 0; transform: translateX(-50%);
+  width: calc(100% - 4px); min-width: 70px; height: 9px;
+  clip-path: polygon(0 0, 100% 0, calc(100% - 12px) 100%, 12px 100%);
+}
+.mind-name::before { background: rgba(214, 226, 238, 0.45); }
+.mind-name::after { width: calc(100% - 22px); min-width: 52px; bottom: 2px; height: 5px; background: var(--mind); opacity: 0.75; }
+.mind-item.on .mind-name::before { height: 12px; background: rgba(230, 240, 250, 0.75); }
+.mind-item.on .mind-name::after { bottom: 3px; height: 7px; opacity: 1; box-shadow: 0 0 14px var(--mind); }
+.mind-edit { position: absolute; left: calc(100% + 2px); top: 8px; color: rgba(230, 240, 250, 0.55); }
+/* a name being moved along the top (hold, then drag) */
+.mind-item.dragging .mind-name { color: #fff; text-shadow: 0 0 12px var(--mind), 0 2px 6px rgba(0, 0, 0, 0.9); }
+.mind-item.dragging .mind-edit { opacity: 0; }
+.mind-head .mind-new { position: absolute; right: 24px; top: 16px; background: #0a1120; } /* solid: long names slide behind it */
+
+.mind-form {
+  position: absolute; left: 50%; top: calc(100% + 4px); z-index: 5; width: 372px; transform: translateX(-50%);
+  display: grid; gap: 14px; padding: 18px;
+  border: 1px solid color-mix(in srgb, var(--lit) 45%, transparent); border-radius: 6px;
+  background: rgba(5, 10, 20, 0.95); box-shadow: 0 18px 50px rgba(0, 0, 0, 0.6);
+}
+.mind-form .eyebrow { color: var(--lit); }
+.mind-swatches { display: flex; justify-content: space-between; }
+.mind-swatch {
+  position: relative; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; cursor: pointer;
+  background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--c) 60%, #fff), var(--c) 60%);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--c) 40%, transparent);
+  transition: transform 0.15s;
+}
+.mind-swatch:hover { transform: scale(1.12); }
+.mind-swatch[aria-checked='true'], .mind-swatch.own.on { outline: 2px solid #fff; outline-offset: 2px; }
+.mind-swatch:focus-visible, .mind-swatch:has(input:focus-visible) { outline: 2px solid var(--gold); outline-offset: 2px; }
+.mind-swatch input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+/* any other colour: a rainbow until you've picked one */
+.mind-swatch.own:not(.on) { background: conic-gradient(#ff6b6b, #f5d547, #5fe06f, #5cc8ff, #b07cff, #ff7ab6, #ff6b6b); box-shadow: none; }
+
+/* the sky: drag it to pan. #mindWorld's 0,0 is the middle */
+.mind-sky { position: relative; z-index: 1; flex: 1; min-height: 0; overflow: hidden; cursor: grab; }
+.mind-tree { position: absolute; inset: 0; pointer-events: none; }
+.mind-world { position: absolute; left: 50%; top: 50%; width: 0; height: 0; transform-origin: 0 0; pointer-events: none; }
+.mind-ghost { position: absolute; top: 22%; width: 15%; height: 46%; opacity: 0.7; pointer-events: none; overflow: visible; }
+.mind-ghost.left { left: 2.5%; }
+.mind-ghost.right { right: 2.5%; }
+.mind-ghost line { stroke: color-mix(in srgb, var(--mind) 60%, #fff); stroke-width: 1; opacity: 0.65; }
+.mind-ghost path { fill: color-mix(in srgb, var(--mind) 25%, #fff); }
+
+/* links: a soft halo in the tree's colour, a bright thread, and a star where it meets each rectangle */
+.mind-links { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
+.mind-link line { stroke-linecap: round; }
+.mind-link .halo { stroke: var(--mind); stroke-width: 8; opacity: 0.22; }
+.mind-link .core { stroke: var(--lit); stroke-width: 2; opacity: 0.9; }
+.mind-link .hit { stroke: transparent; stroke-width: 20; pointer-events: stroke; cursor: pointer; }
+.mind-link:hover .halo { opacity: 0.45; }
+.mind-link.on .halo { stroke-width: 11; opacity: 0.6; }
+.mind-link.on .core { stroke: #fff; stroke-width: 2.5; opacity: 1; }
+/* a bright shape's links (bright in MIND_KINDS) are always brighter, and brighter again when hovered or selected */
+.mind-link.bright .halo { stroke: var(--lit); stroke-width: 13; opacity: 0.42; }
+.mind-link.bright .core { stroke: var(--bright); stroke-width: 3.2; opacity: 1; }
+.mind-link.bright:hover .halo { opacity: 0.58; }
+.mind-link.bright.on .halo { stroke-width: 18; opacity: 0.7; }
+.mind-link.bright.on .core { stroke: #fff; stroke-width: 3.8; }
+.mind-link.new .core { stroke-dasharray: 2 9; stroke-width: 3; }
+/* a link's direction (`to`), while one of its shapes is hovered: one lit chevron in its middle, pointing that way,
+   over the line and under the shapes and stars. It doesn't blink, on purpose. */
+.mind-arrows { filter: drop-shadow(0 0 2px var(--lit)) drop-shadow(0 0 5px var(--mind)); }
+.mind-arrows polygon { fill: color-mix(in srgb, var(--lit) 45%, #fff); }
+.mind-arrows.bright polygon { fill: color-mix(in srgb, var(--bright) 60%, #fff); }
+.mind-joints circle { fill: var(--mind); opacity: 0.35; }
+.mind-joints circle.bright { fill: var(--lit); opacity: 0.6; }
+.mind-joints path { fill: #fff; }
+
+.mind-node {
+  position: absolute; width: max-content; min-width: 104px; max-width: 260px; padding: 10px 18px;
+  transform: translate(-50%, -50%); pointer-events: auto; cursor: grab;
+  border: 1px solid color-mix(in srgb, var(--lit) 70%, transparent); border-radius: 2px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--mind) 16%, rgba(6, 11, 22, 0.94)), rgba(4, 8, 16, 0.94));
+  box-shadow: 0 0 18px color-mix(in srgb, var(--mind) 26%, transparent), inset 0 0 0 3px rgba(4, 8, 16, 0.9), inset 0 0 0 4px color-mix(in srgb, var(--lit) 24%, transparent);
+  text-align: center; font-family: var(--font-sky); font-weight: 500; font-size: 18px; line-height: 1.25; letter-spacing: 0.02em;
+  transition: box-shadow 0.2s, border-color 0.2s;
+}
+.mind-label { display: block; overflow-wrap: anywhere; }
+.mind-node.blank .mind-label { color: rgba(214, 226, 238, 0.45); font-style: italic; }
+.mind-node:hover, .mind-node.on, .mind-node.target, .mind-node.editing { border-color: var(--lit); z-index: 2; }
+.mind-node.on, .mind-node.editing { box-shadow: 0 0 30px color-mix(in srgb, var(--mind) 55%, transparent), inset 0 0 0 3px rgba(4, 8, 16, 0.9), inset 0 0 0 4px color-mix(in srgb, var(--lit) 60%, transparent); }
+.mind-node.target { box-shadow: 0 0 0 3px var(--lit), 0 0 44px var(--mind); }
+/* Kinds: the trigger is the plain rectangle above. The others put the name in a grid cell that's a fixed
+   share of the shape, so the shape grows with the name and the name always fits inside it. */
+.mind-node:is(.k-thought, .k-emotion, .k-counterthought, .k-action, .k-counteraction, .k-need, .k-consequence) { display: grid; align-items: center; padding: 0; }
+.mind-node > .mind-label, .mind-node > .mind-grow { grid-column: 2; grid-row: 2; min-width: 0; }
+.mind-node.k-thought { min-width: 130px; min-height: 66px; max-width: 320px; border-radius: 50%; grid-template: 15fr 70fr 15fr / 15fr 70fr 15fr; }
+.mind-node.k-emotion { min-width: 150px; min-height: 108px; max-width: 320px; grid-template: 1fr 1fr / 1fr 2fr 1fr; }
+.mind-node.k-emotion > .mind-label, .mind-node.k-emotion > .mind-grow { padding: 2px 4px 10px; }
+.mind-node.k-counterthought { min-width: 140px; min-height: 80px; max-width: 320px; grid-template: 15fr 70fr 15fr / 12fr 76fr 12fr; }
+.mind-node.k-counterthought > .mind-label, .mind-node.k-counterthought > .mind-grow { padding: 2px 4px; }
+.mind-node.k-action { min-width: 140px; min-height: 52px; max-width: 300px; grid-template: 10px auto 10px / 13fr 74fr 13fr; align-content: center; }
+.mind-node.k-counteraction { min-width: 170px; min-height: 58px; max-width: 340px; grid-template: 12px auto 12px / 18fr 64fr 18fr; align-content: center; }
+.mind-node.k-counteraction > .mind-label, .mind-node.k-counteraction > .mind-grow { padding: 0 10px; }
+.mind-node.k-need { min-width: 150px; min-height: 100px; max-width: 340px; grid-template: 1fr 2fr 1fr / 1fr 2fr 1fr; }
+.mind-node.k-consequence { min-width: 150px; min-height: 108px; max-width: 320px; grid-template: 26fr 74fr / 18fr 64fr 18fr; }
+.mind-node.k-consequence > .mind-label, .mind-node.k-consequence > .mind-grow { padding: 2px 4px 10px; }
+.mind-node:not(.k-trigger) .mind-input, .mind-node:not(.k-trigger) .mind-grow::after { min-width: 0; max-width: none; }
+/* only the SVG shapes themselves (all but the rectangle and oval) react to the pointer, not the empty corners around them */
+.mind-node:is(.k-emotion, .k-counterthought, .k-action, .k-counteraction, .k-need, .k-consequence) { border: 0; background: none; pointer-events: none; }
+.mind-node:is(.k-emotion, .k-counterthought, .k-action, .k-counteraction, .k-need, .k-consequence), .mind-node:is(.k-emotion, .k-counterthought, .k-action, .k-counteraction, .k-need, .k-consequence):is(.on, .editing, .target) { box-shadow: none; }
+.mind-node:is(.k-emotion, .k-counterthought, .k-action, .k-counteraction, .k-need, .k-consequence):not(.mind-carry) > :not(svg), .mind-node:not(.mind-carry) > .mind-shape .face { pointer-events: auto; }
+.mind-node:is(.k-emotion, .k-counterthought, .k-action, .k-counteraction, .k-need, .k-consequence) > :not(svg) { position: relative; }
+.mind-node:is(.k-emotion, .k-counterthought, .k-action, .k-counteraction, .k-need, .k-consequence) > :is(.mind-port, .mind-x) { position: absolute; }
+.mind-shape { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.mind-shape polygon { stroke-linejoin: round; transition: stroke 0.2s, stroke-width 0.2s, opacity 0.2s; }
+.mind-shape .halo { fill: none; stroke: var(--mind); stroke-width: 12; opacity: 0.16; }
+.mind-shape .face { fill: color-mix(in srgb, var(--mind) 10%, rgba(5, 10, 20, 0.94)); stroke: color-mix(in srgb, var(--lit) 70%, transparent); stroke-width: 1.2; }
+.mind-shape .inner { fill: none; stroke: color-mix(in srgb, var(--lit) 24%, transparent); stroke-width: 1; }
+.mind-node:is(:hover, .on, .editing, .target) .face { stroke: var(--lit); }
+.mind-node:is(.on, .editing) .halo { stroke-width: 18; opacity: 0.35; }
+.mind-node:is(.on, .editing) .inner { stroke: color-mix(in srgb, var(--lit) 60%, transparent); }
+/* a bright shape's outline is always brighter, and brighter again when selected (only for shapes drawn as an SVG) */
+.mind-node.bright .halo { stroke: var(--lit); stroke-width: 16; opacity: 0.4; }
+.mind-node.bright .face { stroke: var(--bright); stroke-width: 2.8; }
+.mind-node.bright .inner { stroke: color-mix(in srgb, var(--bright) 50%, transparent); }
+.mind-node.bright:is(.on, .editing) .halo { stroke-width: 24; opacity: 0.6; }
+.mind-node.bright:is(.on, .editing) .face { stroke: #fff; }
+.mind-node.bright:is(.on, .editing) .inner { stroke: color-mix(in srgb, var(--bright) 80%, transparent); }
+.mind-node.target .halo { stroke-width: 24; opacity: 0.6; }
+.mind-node.target .face { stroke-width: 4; }
+
+/* what kind it is, on hover: only in the dock (shapes in the sky have no label, on purpose) */
+.mind-seed::before {
+  content: attr(data-tip); position: absolute; left: 50%; bottom: calc(100% + 16px); z-index: 3; transform: translateX(-50%);
+  padding: 2px 10px; border: 1px solid color-mix(in srgb, var(--lit) 45%, transparent); border-radius: 2px; background: #070d19;
+  font-family: var(--font-sky); font-weight: 500; font-size: 14px; line-height: 1.4; letter-spacing: 0.08em; text-transform: uppercase;
+  color: var(--lit); white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity 0.12s;
+}
+.mind-seed:hover::before, .mind-seed:focus-visible::before { opacity: 1; }
+.mind-view[data-drag] .mind-seed::before { opacity: 0; }
+
+/* a star on each edge: drag one to make a link. Its hit area is bigger than the star */
+.mind-port {
+  position: absolute; display: grid; place-items: center; width: 26px; height: 26px; margin: -13px;
+  opacity: 0; cursor: crosshair; transition: opacity 0.15s;
+}
+.mind-port svg { width: 20px; height: 20px; fill: #fff; filter: drop-shadow(0 0 4px var(--mind)); transition: transform 0.15s; }
+.mind-port:hover svg { transform: scale(1.45); }
+.mind-port.t { left: 50%; top: 0; }
+.mind-port.r { left: 100%; top: 50%; }
+.mind-port.b { left: 50%; top: 100%; }
+.mind-port.l { left: 0; top: 50%; }
+.k-emotion .mind-port.r { left: 75%; } /* halfway down the triangle's sides */
+.k-emotion .mind-port.l { left: 25%; }
+.k-counteraction .mind-port.r { left: 91%; } /* the parallelogram's */
+.k-counteraction .mind-port.l { left: 9%; }
+.k-consequence .mind-port.r { left: 96.5%; } /* and the pentagon's */
+.k-consequence .mind-port.l { left: 3.5%; }
+.mind-x, .mind-cut, .mind-turn {
+  position: absolute; display: grid; place-items: center; width: 22px; height: 22px; padding: 0;
+  border: 1px solid color-mix(in srgb, var(--lit) 60%, transparent); border-radius: 50%;
+  background: #070d19; color: #dfe9f2; cursor: pointer; transition: opacity 0.15s, color 0.15s, border-color 0.15s;
+}
+.mind-x { right: -11px; top: -11px; opacity: 0; }
+/* on each shape's own edge, between its top and right stars */
+.k-thought .mind-x { right: calc(15% - 11px); top: calc(15% - 11px); }
+.k-emotion .mind-x { right: calc(37% - 11px); top: calc(26% - 11px); }
+.k-counterthought .mind-x { right: calc(12% - 11px); top: calc(15% - 11px); }
+.k-action .mind-x { right: calc(12% - 11px); }
+.k-need .mind-x { right: calc(25% - 11px); top: calc(25% - 11px); }
+.k-consequence .mind-x { right: calc(25% - 11px); top: calc(19% - 11px); }
+.mind-x svg, .mind-cut svg { width: 11px; height: 11px; }
+.mind-turn svg { width: 14px; height: 14px; transition: transform 0.2s; } /* rotated to the way it will point */
+.mind-x:hover, .mind-cut:hover { color: var(--danger); border-color: var(--danger); }
+/* the selected link's buttons, side by side over its middle */
+.mind-linkbar { position: absolute; z-index: 4; display: flex; gap: 6px; transform: translate(-50%, -50%); pointer-events: auto; }
+.mind-linkbar[hidden] { display: none; }
+.mind-linkbar > button { position: static; }
+.mind-turn:hover { color: var(--lit); border-color: var(--lit); box-shadow: 0 0 8px color-mix(in srgb, var(--mind) 60%, transparent); }
+.mind-node:hover .mind-port, .mind-node.on .mind-port, .mind-node:hover .mind-x, .mind-node.on .mind-x, .mind-x:focus-visible { opacity: 1; }
+.mind-x:focus-visible, .mind-cut:focus-visible, .mind-turn:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+/* the name box grows with its text: a hidden copy of the text sizes the grid the textarea fills */
+.mind-grow { display: grid; }
+.mind-grow::after, .mind-input { grid-area: 1 / 1; min-width: 92px; max-width: 222px; font: inherit; letter-spacing: inherit; text-align: center; overflow-wrap: anywhere; white-space: pre-wrap; }
+.mind-grow::after { content: attr(data-value) ' '; visibility: hidden; }
+.mind-input {
+  width: 100%; padding: 0; border: 0; outline: none; resize: none; overflow: hidden;
+  background: none; color: #fff; caret-color: var(--lit); user-select: text; -webkit-user-select: text; cursor: text;
+}
+.mind-input::placeholder { color: rgba(214, 226, 238, 0.45); }
+
+/* while dragging: one cursor everywhere, and only the thing being dragged reacts */
+.mind-view[data-drag], .mind-view[data-drag] * { cursor: grabbing !important; }
+.mind-view[data-drag='link'], .mind-view[data-drag='link'] * { cursor: crosshair !important; }
+.mind-view[data-drag] :is(.mind-port, .mind-x) { opacity: 0; }
+.mind-carry { position: fixed; z-index: 20; pointer-events: none; transform: translate(-50%, -50%) scale(var(--k, 1)); opacity: 0.9; }
+
+.mind-empty {
+  position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+  padding: 24px; text-align: center; pointer-events: none; text-shadow: 0 2px 8px rgba(0, 0, 0, 0.9);
+}
+.mind-empty h1 { margin: 0; font-family: var(--font-sky); font-weight: 500; font-size: 52px; letter-spacing: 0.06em; text-transform: uppercase; }
+.mind-empty p { margin: 0; max-width: 460px; font-size: 16px; line-height: 1.5; color: rgba(226, 236, 246, 0.85); }
+.mind-empty .btn { pointer-events: auto; margin-top: 6px; }
+
+/* the dock: drag a new shape out of it. The lit one is what a double-click makes */
+.mind-dock {
+  position: relative; z-index: 2; flex-shrink: 0;
+  display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 24px;
+  padding: 12px 24px; border-top: 1px solid color-mix(in srgb, var(--lit) 30%, transparent);
+  background: rgba(3, 6, 14, 0.72);
+}
+.mind-dock.off { visibility: hidden; }
+.mind-seeds { display: flex; gap: 6px; }
+.mind-seed {
+  position: relative; display: grid; place-items: center; padding: 5px 8px;
+  border: 1px solid transparent; border-radius: 6px; background: none; cursor: grab; touch-action: none;
+  transition: background 0.2s, border-color 0.2s;
+}
+.mind-seed svg { width: 48px; height: 32px; pointer-events: none; }
+.mind-seed svg * { fill: color-mix(in srgb, var(--mind) 18%, rgba(6, 11, 22, 0.9)); stroke: var(--lit); stroke-width: 1.5; stroke-linejoin: round; transition: fill 0.2s; }
+.mind-seed.bright svg * { stroke: var(--bright); stroke-width: 2.6; }
+.mind-seed:hover { background: rgba(255, 255, 255, 0.07); }
+.mind-seed:hover svg *, .mind-seed[aria-pressed='true'] svg * { fill: color-mix(in srgb, var(--mind) 50%, rgba(6, 11, 22, 0.9)); }
+.mind-seed[aria-pressed='true'] { border-color: color-mix(in srgb, var(--lit) 45%, transparent); }
+.mind-seed:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
+.mind-hint { margin: 0; text-align: center; font-size: 13px; color: rgba(214, 226, 238, 0.65); }
 
 /* ---------------- Buttons ---------------- */
 .btn {
@@ -917,6 +1153,17 @@ body.reordering, body.reordering * { cursor: grabbing !important; user-select: n
 .stask-count { font-size: 12px; font-weight: 800; color: var(--faint); font-variant-numeric: tabular-nums; }
 .stask-pct { margin-left: auto; padding-left: 10px; font-weight: 800; font-size: 12px; color: var(--c); font-variant-numeric: tabular-nums; }
 .sub .stask-pct { opacity: 0.8; }
+/* the share of the stage a task gives (its size, S / M / L / XL, shows only in the tooltip): click to make it bigger,
+   Shift-click smaller.
+   The -4px keeps its percent in the same column as the smaller tasks' percents. */
+.stask-size {
+  flex-shrink: 0; margin: 4px -4px 0 0; padding: 2px 6px; border: 1px solid transparent; border-radius: 8px;
+  background: none; font: inherit; font-weight: 800; font-size: 12px; line-height: 20px; white-space: nowrap;
+  color: var(--c); font-variant-numeric: tabular-nums;
+}
+button.stask-size { cursor: pointer; transition: background 0.15s, border-color 0.15s; }
+button.stask-size:hover { background: color-mix(in srgb, var(--c) 14%, transparent); border-color: color-mix(in srgb, var(--c) 45%, transparent); }
+button.stask-size:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
 /* fixed-width actions + a narrower sub line keep every percent in one column */
 .stask-actions { display: flex; justify-content: flex-end; gap: 2px; width: 130px; flex-shrink: 0; margin-top: 4px; opacity: 0; transition: opacity 0.15s; }
 .ssubs .stask-line { max-width: calc(680px - 33px); } /* 33px = the .ssubs indent */
@@ -957,13 +1204,13 @@ body.reordering, body.reordering * { cursor: grabbing !important; user-select: n
   color: var(--gold); background: rgba(245, 211, 107, 0.12); border: 1px solid rgba(245, 211, 107, 0.35);
 }
 
-/* ---------------- Menus (Journeys / Routines / Todos / Clearing, then Notebook / Archive) ---------------- */
+/* ---------------- Menus (Journeys / Routines / Todos / Quest / Mind Space, then Notebook / Archive) ---------------- */
 .menus { display: flex; gap: 8px; flex-shrink: 0; }
 .nav-menus { flex: 1; min-width: 0; } /* pushes Notebook / Archive / Plant to the right */
 .menu-wrap { position: relative; }
 .menu-btn { display: flex; align-items: center; gap: 6px; }
 .menu-btn[aria-expanded='true'] { background: rgba(255, 255, 255, 0.12); }
-/* the one you're in: a journey, a routine day, Todos or the Clearing */
+/* the one you're in: a journey, a routine day, Todos, Quest or Mind Space */
 .menu-btn[aria-pressed='true'] { background: rgba(127, 216, 138, 0.14); border-color: rgba(127, 216, 138, 0.45); color: var(--ink); }
 .popover-left { right: auto; left: 0; }
 .menu-item.current { background: rgba(127, 216, 138, 0.1); box-shadow: inset 3px 0 0 var(--moss-hi); }

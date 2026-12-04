@@ -12,7 +12,8 @@ Then open **http://localhost:4321**. No install step, as there are no dependenci
 
 Everything is saved in `data/projects.json` (created the first time you plant a tracker).
 It's plain JSON, so you can back it up, sync it with Dropbox/iCloud, or edit it by hand while the server is stopped.
-Your notebook pages live separately in `data/journal.json` (same rules: edit it by hand only while the server is stopped).
+Your notebook pages live separately in `data/journal.json`, and your Mind Space in `data/mindspace.json`
+(same rules: edit them by hand only while the server is stopped).
 
 ## Using it
 
@@ -41,18 +42,21 @@ Your notebook pages live separately in `data/journal.json` (same rules: edit it 
 ## Today (one place to decide what to do next)
 
 Grove opens on **Today** (or open `#today`, or click the first wooden sign, **Today**). It gathers
-everything open into four lanes, so you don't have to visit each tab to decide what's next:
+everything open into three lanes, so you don't have to visit each tab to decide what's next:
 
 - **Routines**: each routine with today's day. **Start** it, or tick its open tasks right there.
 - **Journeys**: one row per journey, with how full it is and the stage it's on. Click it to open the
   journey and do the work there.
 - **Todos**: your open todos, with a box at the bottom to add one quickly (worth 5%).
-- **Clearing**: your areas, thirstiest first, each with a **💧 Tend** button (a tend with no note).
 
 Click a thing's name to open it in its own view. Click **☆** to pin it into **today's plan**, the paper
 strip at the top. The plan is kept per day, in pin order, and the number on the Today sign is how
 many planned things are still open. Done things stay in the strip, faded. Click ★ to unpin one. Pins
-for things that are gone (a removed todo, an uprooted area) just stop showing.
+for things that are gone (a removed todo, or a Clearing area) just stop showing.
+
+Above the plan, a green **Quests** strip reminds you of the one or two quests you've picked (see
+**Quest** below). It shows just their names. Hover one to read its description, or click it to open
+Quest. The strip is hidden when nothing is picked.
 
 **The day planner** is the column of half hours on the right, like a one-day calendar. Drag any row
 (from the plan strip or a lane) onto a half-hour slot to put it there, and drag it again to schedule it
@@ -74,13 +78,13 @@ The wooden **Todos** sign at the left of the tabs opens your todo list (or open 
 things that don't belong to any journey or routine. It has no potion, and it can't be archived or
 deleted. The number on the sign is how many things are left to do.
 
-- Type a todo, pick how much of the Grove bar it's worth (**5%**, 10%, 15% or 20%; 5% is the
-  default and it resets after each add), then press Enter or **Add**.
+- Type a todo, pick how much of the Grove bar it's worth (0%, **5%**, 10%, 15% or 20%; 5% is the
+  default and it resets after each add; 0% means it counts for nothing in the Grove), then press Enter or **Add**.
 - Click a todo to tick it off. It moves down to the **Archive** at the bottom (newest first) and
   adds its worth to the Grove. Click it in the Archive to put it back on the list, which takes the
   worth away again.
 - Hover a todo and click **✎** (or click its 🌳 worth tag) to edit it, open or ticked: change the
-  name and pick a new worth (5–20%). Enter or clicking away saves, Esc cancels. Changing a ticked
+  name and pick a new worth (0–20%). Enter or clicking away saves, Esc cancels. Changing a ticked
   todo's worth moves the Grove bar too.
 - Hold an open todo for a moment, then drag it up or down the list and let go (Esc puts it back).
   The order is saved, and Today's Todos lane follows it. The Archive stays newest first.
@@ -89,36 +93,75 @@ deleted. The number on the sign is how many things are left to do.
   were on.
 - Todos are saved as `todos` in `data/projects.json`.
 
-## The Clearing (the rest of your life, without a calendar)
+## The Clearing (removed)
 
-The third wooden sign, **Clearing**, opens a round clearing (or open `#clearing`). Your hero stands
-in the middle and the parts of your life stand in a ring around you: health, your girlfriend,
-friends, community, hobbies, the job hunt, or anything you plant. Nothing in it is scheduled. Each
-area has a loose rhythm instead: "about every 2 days", "about every week".
+There used to be a **Clearing** view for life areas you tended every few days. It has been removed.
+The tends you made are still saved as `areas` in `data/projects.json`, still count in the Grove bar
+and still show in the Grove's Trail log, but they can't be changed and no new ones can be added.
 
-- **Plant an area** from the idea chips (Health, Girlfriend, Friends, Community, Hobbies, Job hunt,
-  each with a suggested rhythm) or with the form underneath: an optional emoji, a name and
-  "about every N days" (1–60).
-- **Thirst.** An area gets one level thirstier each time its rhythm passes. Below level 1 it's fresh
-  and in flower. From level 1 it's thirsty: it starts to droop, dry out and lean towards you. From
-  level 2 up it's parched, and it keeps getting thirstier the longer it's left. It never dies, and
-  there are no streaks to break. The lines from you to each plant fade and break up the same way.
-- **A tend takes two levels off** (never below 0), so it doesn't always make an area fully fresh. At
-  3.5, one tend brings it down to 1.5 (thirsty). At 4.5 it's still parched after one tend and fresh
-  after two. The card shows how many tends it needs to freshen up. Tends from before this change
-  still count as making the area fully fresh.
-- The **three thirstiest** areas get a soft blue glow and a 💧, and the line under the title names
-  them: *Could use you soon: Hobbies (9 days), Friends (16 days)…* It's a suggestion for today, not
-  an order. The 💧 number on the sign counts the areas that are past their rhythm.
-- **Tend** an area by clicking its plant: write what you did if you like ("dinner out"), then press
-  Enter or **Tend 🌿**. The card shows the last three tends, and **↶** takes one back if you clicked
-  by mistake. **✎** edits the name, emoji, rhythm and worth, or **Uproots** the area.
-- **Grove worth.** Every tend adds the area's worth to the Grove bar (5% by default; 5, 10, 15 or
-  20%). A tend keeps the worth it had when you made it, so changing an area's worth only counts from
-  then on. Uprooting an area takes its tends out of the Grove.
-- Tends show in the **Clearing log** under the clearing and in the Grove's Trail log.
-- Areas are saved as `areas` in `data/projects.json`:
-  `{ id, name, emoji, every, worth, createdAt, tends: [{ id, at, note, worth, levels }] }`.
+## Quest (one or two things to fulfill in yourself)
+
+**Quest** in the top bar (or `#quest`) lists your quests: the things you want to change about yourself
+and fulfill. You're on just one or two at a time.
+
+- **Add a quest**: a name (up to 60 characters) and, if you like, a longer description (up to 1,000
+  characters, line breaks kept). Enter in the name box or Cmd/Ctrl+Enter in either box adds it.
+- **Hover** a quest's name to read its description.
+- **Pick** one or two. They move to the cards at the top and to the **Quests** strip on Today, and
+  stay picked day after day until you click **Put down**. To pick a third, put one down first.
+- **Days picked.** Every quest shows how many days it's been picked. The day you pick it is day 1, and
+  the day you put it down counts too. If you pick it again later, the count carries on from where it
+  was. Picking a quest and putting it down on the same day adds nothing, in case it was a misclick.
+- Hover a quest and click **✎** to edit its name and description (its days stay), or **×** to remove
+  it along with its days. Esc closes the edit form. Esc or the button again leaves Quest.
+- Quests don't add anything to the Grove bar.
+- They're saved as `quests` in `data/projects.json`:
+  `{ id, name, desc, createdAt, stints: [{ from, to }] }`. Each stint is a stretch of local days
+  (`YYYY-MM-DD`), and `to` is `null` while the quest is picked.
+
+## Mind Space (a night sky for your thoughts)
+
+**Mind Space** in the top bar (or `#mind`) is for organizing your thoughts. It's separate from
+everything else: nothing in it shows up on Today, and it doesn't add to the Grove. Each **tree** is a
+constellation with its own name and colour, made of named shapes joined by glowing links.
+
+There are eight shapes, and hovering over one (in the bottom bar or in the sky) shows what it stands for:
+**rectangle = Trigger**, **triangle = Emotion**, **oval = Thought**, **octagon = Counterthought**,
+**hexagon = Action**, **parallelogram = Counteraction**, **diamond = Need** and **pentagon = Consequence**. Shapes grow to fit their names. Rectangles from before there were other shapes count as Triggers.
+The outlines of Counterthoughts and Counteractions are always brighter than the others', and so is every link attached to them.
+
+- **Trees.** **＋ New tree** asks for a name and a colour: pick a swatch, or the rainbow one for any
+  colour. The sky takes on the open tree's colour. Its name sits at the top. Click the name (or its ✎) to rename, recolour or remove the tree. Removing a
+  tree can't be undone.
+- **Travel.** Scroll over the names at the top to move between trees, one per swipe. You can also
+  click a name or use **← →**. The trees on either side show small and far off at the edges. Grove
+  reopens on the tree you were last on. To reorder the trees, press and hold a name, then drag it left
+  or right (Esc puts it back).
+- **Add a shape** by dragging it from the bottom bar into the sky, or click it there to place one near
+  the middle. Double-clicking open sky adds the shape you used last, which is lit in the bottom bar (the
+  rectangle after a refresh). Type its name (up to 200 characters). Enter or clicking away saves; Esc
+  takes the new shape away. Double-click a shape to rename it, or select it and press Enter. A shape's
+  type can't be changed after it's placed.
+- **Move a shape** by dragging it. Its links follow. Esc mid-drag puts it back.
+- **Link shapes:** hover one and drag one of the stars on its edges onto another. Letting go anywhere
+  else adds nothing.
+- **Directions:** every link has one, at first towards the shape you dragged the link to. Click a link,
+  then click the arrow button over its middle (or press A) to turn it around; the arrow points the way
+  the click will set. Hover a shape to see its directions: every link coming into or going out of it
+  gets a lit chevron arrow in its middle, pointing the way it goes.
+- **Remove:** hover a shape and click **✕**, or select it and press Delete. Its links go too. To cut a
+  link, click it, then click its **✕** or press Delete. **⌘Z** undoes changes to shapes and links
+  (not a tree's name or colour) until you refresh the page.
+- **Look around:** drag open sky or scroll with two fingers to pan. Pinch, or hold ⌘ or Ctrl while
+  scrolling, to zoom. **Fit** brings the whole tree into view.
+- Everything saves as you go. If Grove can't be reached, it keeps trying while the page is open. If a
+  tree was changed in another window, Grove loads the newer version and asks you to make your change again.
+- Trees are saved in `data/mindspace.json`, up to 60 trees of 300 shapes each:
+  `{ id, rev, name, color, createdAt, updatedAt, nodes: [{ id, kind, name, x, y, count? }], links: [{ a, b, to }] }`.
+  A link's `to` (one of its own ends) is the shape its direction points at. Older links saved without
+  one point at `b`, and get it written in when their tree is next saved.
+  `count` is left over from a removed counter: the app ignores it but keeps saved values. `kind` is `trigger`, `emotion`, `thought`, `counterthought`, `action`, `counteraction`, `need` or `consequence` (missing = `trigger`). `x, y` is the middle of the
+  shape's box, in pixels from the middle of the sky.
 
 ## Journeys (a goal split into stages)
 
@@ -141,7 +184,10 @@ and the shares must add up to **exactly 100%**: the editor won't plant or save u
 - **Stage tasks:** click the grey **＋** to the right of a stage's bar to add tasks to it (type a name,
   press Enter, add as many as you like; Esc closes the box). Task and smaller-task names have no
   length limit: long ones wrap onto more lines, and the box grows as you type. Once a stage has tasks, its bar fills
-  from them: each task is worth 100% ÷ the number of tasks (3 tasks → 33.3% each). The selected
+  from them. Each task has a **size**, S, M, L or XL (worth 1, 2, 3 or 5; hover its percentage to see
+  it): its share is its size ÷ all the sizes in the stage, so you never type percentages and adding a
+  task (it starts at M) rescales the others. Click a task's percentage to make it bigger, Shift-click
+  to make it smaller (all M → equal shares, 3 tasks → 33.3% each). The selected
   stage's tasks show under its row, one per line; click one to tick or untick it, hover it and click
   × to remove it, or use its **↑ / ↓** arrows to move it up or down the list (smaller tasks too).
   Hover a task (or smaller task) and click its **✎** to rename it: Enter or clicking away saves,
@@ -161,8 +207,8 @@ and the shares must add up to **exactly 100%**: the editor won't plant or save u
 ## The Grove (one bar that everything fills)
 
 Click the **Grove** logo in the top left (or open `#grove`) to see the Grove: a master bar that every
-journey and routine fills, archived ones included, plus every ticked todo and every tend in the
-Clearing. The logo itself shows a slim Grove bar and your
+journey and routine fills, archived ones included, plus every ticked todo and every tend
+from the old Clearing. The logo itself shows a slim Grove bar and your
 token count.
 
 - Each tracker has a **Grove worth**: how much of the Grove bar it fills when it's full. At 100% a full
@@ -251,7 +297,7 @@ You can manage them in the app or by hand:
 
 | File | What it does |
 | --- | --- |
-| `server.js` | Tiny Node server. Serves the page and reads/writes `data/projects.json` and `data/journal.json` |
+| `server.js` | Tiny Node server. Serves the page and reads/writes `data/projects.json`, `data/journal.json` and `data/mindspace.json` |
 | `public/app.js` | Potion flask, hero animation, tabs, Trail log |
 | `public/sprite.js` | The pixel-art hero. Edit the letter grids to redesign them |
 | `public/style.css` | Forest theme |
