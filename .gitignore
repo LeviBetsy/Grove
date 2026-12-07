@@ -1,5 +1,6 @@
-# Personal progress data (my real history). Remove this line to version it.
-data/projects.json
+# Personal data (trackers, routines, notebook, Mind Space). Never commit it:
+# a fresh clone starts empty and server.js creates these files on first run.
+data/
 
 # Backups and atomic-write temp files made by server.js
 data/*.bak
