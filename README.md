@@ -3,10 +3,23 @@
 A forest-themed progress tracker that runs on your own laptop.
 
 ```bash
+git clone -b release https://github.com/LeviBetsy/Grove.git
+cd Grove
 npm start          # or: node server.js
 ```
 
 Then open **http://localhost:4321**. No install step, as there are no dependencies (needs Node 18+).
+To get the latest version later, run `git pull` in the folder and restart Grove. Your data stays where it is.
+
+## Editions
+
+Grove comes in two editions, picked by the `GROVE_EDITION` setting:
+
+- **public** (the default, what `npm start` runs): every Grove token is a 🎂 **Reward**, and there's no Rookery.
+- **personal** (`npm run start:me`, or `GROVE_EDITION=personal npm start`): the maker's own Grove, with the
+  Rookery and four token types to choose between.
+
+The `release` branch is the one to clone. It's updated whenever a new version is ready.
 
 ## Where your data lives
 
@@ -89,9 +102,9 @@ and fulfill. You're on just one or two at a time.
   `{ id, name, desc, createdAt, stints: [{ from, to }] }`. Each stint is a stretch of local days
   (`YYYY-MM-DD`), and `to` is `null` while the quest is picked.
 
-## The Rookery (job applications)
+## The Rookery (job applications, personal edition only)
 
-**Rookery** in the top bar (or `#rookery`) is a raven's roost for the job hunt. Every application you send
+The Rookery only exists in the personal edition (see **Editions**). **Rookery** in the top bar (or `#rookery`) is a raven's roost for the job hunt. Every application you send
 is a sealed letter a raven carries to a keep (the company) for a post (the position).
 
 - **Send a raven**: the company and the position (both needed, up to 60 characters each) and, if you like,
@@ -259,7 +272,10 @@ token count.
   counts as you go, so a journey worth 300% that's 10% done gives the Grove 30%.
 - Every time the bar passes 100% it loops back round and you earn a **Grove token**. Going back
   down (unticking, dragging a stage back, undo) moves the Grove back too and can take tokens away.
-- **Tokens have types**: **Terraform** (a shovel), **Recruit** (a tree), **Design** (a blueprint) and
+- **In the public edition every token is a 🎂 Reward** (a cake coin). There's nothing to choose: the Grove
+  just shows how far you are from the next one. The next two points (types and choosing) are for the
+  personal edition only.
+- **Tokens have types** (personal edition): **Terraform** (a shovel), **Recruit** (a tree), **Design** (a blueprint) and
   **Building** (a hammer). You choose the type of your *next* token before you earn it, and that
   choice is locked in. When the next token has no type yet, a red **!** shows on the Grove logo.
   Open the Grove and pick a card. The token is yours when the bar fills. For now only **Design**
@@ -269,7 +285,8 @@ token count.
   the bar fills before you've chosen, the token grows as a **?** coin until you pick its type.
 - **Spending tokens at the campfire.** Below your tokens in the Grove is a big 🔥 **Spend tokens**
   button. Click it, pick a token type and how many, then confirm. **Every token is worth 1 hour**,
-  whatever its type, so spending 3 Design tokens starts a 3-hour **Design** timer. The timer shows
+  whatever its type, so spending 3 Reward tokens starts a 3-hour **Reward** timer (in the personal
+  edition, 3 Design tokens start a 3-hour **Design** timer). The timer shows
   under the campfire with a countdown, and when it runs out the same chime as a routine's time's-up
   alarm plays (plus a macOS notification if the tab is in the background). Spent tokens leave your
   hand for good and the logo's 🪙 count drops.
@@ -341,4 +358,4 @@ You can manage them in the app or by hand:
 | `public/sprite.js` | The pixel-art hero. Edit the letter grids to redesign them |
 | `public/style.css` | Forest theme |
 
-Change the port with `PORT=5000 npm start`.
+Change the port with `PORT=5000 npm start`, and the edition with `GROVE_EDITION=personal npm start`.

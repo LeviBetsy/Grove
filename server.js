@@ -16,6 +16,10 @@ const DATA_FILE = path.join(DATA_DIR, 'projects.json');
 const TEMPLATES_FILE = path.join(DATA_DIR, 'templates.json');
 const JOURNAL_FILE = path.join(DATA_DIR, 'journal.json');
 const MIND_FILE = path.join(DATA_DIR, 'mindspace.json');
+// Which Grove this is. 'public' (the default) is the version people clone: no Rookery, and a single
+// Reward token. 'personal' (GROVE_EDITION=personal, `npm run start:me`) is the full one.
+const EDITION = process.env.GROVE_EDITION === 'personal' ? 'personal' : 'public';
+const PERSONAL = EDITION === 'personal';
 
 // Written to data/templates.json the first time the server starts: no routines, so a fresh
 // install starts empty. Routines can be added in the app (Plant → Routine) or by editing that
@@ -63,7 +67,9 @@ function migratePlainProjects() {
 // Grove tokens have a type, picked before they're earned. db.grove.picks is an append-only log:
 // pick i is the type of token i+1. Tokens themselves stay derived (on the client) from the trackers,
 // so a token that withers keeps its pick, and refilling grows the same type again.
-const TOKEN_TYPES = ['terraform', 'recruit', 'design', 'building'];
+// The public edition has one type, reward, and no picking (every token is a reward).
+const TOKEN_TYPES = PERSONAL ? ['terraform', 'recruit', 'design', 'building'] : ['reward'];
+const TOKEN_NAMES = TOKEN_TYPES.map((t) => t[0].toUpperCase() + t.slice(1)).join(', ').replace(/, ([^,]*)$/, ' or $1');
 // Spending tokens at the campfire (db.grove.spends, append-only): each token buys one hour on a timer.
 const HOUR_MS = 60 * 60 * 1000;
 const MAX_SPEND = 24;
@@ -607,6 +613,9 @@ async function handleApi(req, res, url) {
   const parts = url.pathname.split('/').filter(Boolean); // ['api','projects',id?,...]
   const method = req.method;
 
+  // GET /api/edition — which Grove this is ('public' or 'personal'), so the page can match it
+  if (parts[1] === 'edition' && parts.length === 2 && method === 'GET') return send(res, 200, { edition: EDITION });
+
   // /api/templates — routines, stored in data/templates.json
   if (parts[1] === 'templates') {
     let templates;
@@ -718,7 +727,7 @@ async function handleApi(req, res, url) {
     // total is derived there); slot must equal spends.length so a double click can't spend twice.
     if (parts.length === 3 && parts[2] === 'spends' && method === 'POST') {
       const body = await readBody(req);
-      if (!TOKEN_TYPES.includes(body.type)) return send(res, 400, { error: 'Pick a token type to spend: Terraform, Recruit, Design or Building.' });
+      if (!TOKEN_TYPES.includes(body.type)) return send(res, 400, { error: `Pick a token type to spend: ${TOKEN_NAMES}.` });
       const count = Number(body.count);
       if (!Number.isInteger(count) || count < 1 || count > MAX_SPEND) return send(res, 400, { error: `Spend a whole number of tokens, from 1 to ${MAX_SPEND}.` });
       if (body.slot !== spends.length) return send(res, 409, { error: 'Those tokens were already spent. Refresh to see your fire.' });
@@ -752,8 +761,9 @@ async function handleApi(req, res, url) {
     }
     // POST /api/grove/picks {type, slot} — lock in the type of the next token. Picks are never changed.
     if (parts.length === 3 && parts[2] === 'picks' && method === 'POST') {
+      if (!PERSONAL) return send(res, 400, { error: 'Every token here is a Reward, so there’s nothing to pick.' });
       const body = await readBody(req);
-      if (!TOKEN_TYPES.includes(body.type)) return send(res, 400, { error: 'Pick a token type: Terraform, Recruit, Design or Building.' });
+      if (!TOKEN_TYPES.includes(body.type)) return send(res, 400, { error: `Pick a token type: ${TOKEN_NAMES}.` });
       if (body.slot !== picks.length) return send(res, 409, { error: 'That token was already chosen. Refresh to see it.' });
       picks.push({ type: body.type, at: now() });
       await saveDb();
@@ -957,6 +967,7 @@ async function handleApi(req, res, url) {
 
   // /api/letters — the Rookery: job applications sent. Every write returns the whole list.
   if (parts[1] === 'letters') {
+    if (!PERSONAL) return send(res, 404, { error: 'There’s no Rookery in this Grove.' });
     if (!Array.isArray(db.letters)) db.letters = [];
     const letters = db.letters;
     if (parts.length === 2 && method === 'GET') return send(res, 200, letters);
@@ -1467,6 +1478,7 @@ if (migrateGrove()) saveDb();
 
 server.listen(PORT, HOST, () => {
   console.log(`\n  🌲 Grove is growing at  http://localhost:${PORT}`);
+  console.log(`     Edition:   ${EDITION}`);
   console.log(`     Data file: ${DATA_FILE}`);
   console.log(`     Routines:  ${TEMPLATES_FILE}`);
   console.log(`     Journal:   ${JOURNAL_FILE}`);

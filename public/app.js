@@ -123,6 +123,7 @@ const api = {
   editQuest: (id, body) => req('PATCH', `/api/quests/${encodeURIComponent(id)}`, body),
   removeQuest: (id) => req('DELETE', `/api/quests/${encodeURIComponent(id)}`),
   pickQuest: (id, picked, date) => req('POST', `/api/quests/${encodeURIComponent(id)}/pick`, { picked, date }),
+  edition: () => req('GET', '/api/edition'),                                       // { edition: 'public' | 'personal' }
   letters: () => req('GET', '/api/letters'),                                      // every Rookery call returns the whole list
   sendLetter: (body) => req('POST', '/api/letters', body),                         // { company, position, note? }
   removeLetter: (id) => req('DELETE', `/api/letters/${encodeURIComponent(id)}`),
@@ -938,7 +939,7 @@ const todosWorth = () => state.todos.reduce((s, t) => s + (t.done ? todoWorth(t)
 // every letter sent from the Rookery adds the worth it was sent with (5%)
 const LETTER_WORTH = 5; // same as server.js
 const letterWorth = (l) => (Number.isFinite(l.worth) ? l.worth : LETTER_WORTH);
-const lettersWorth = () => state.letters.reduce((s, l) => s + letterWorth(l), 0);
+const lettersWorth = () => (isPublic() ? 0 : state.letters.reduce((s, l) => s + letterWorth(l), 0));
 // what one tracker gives the Grove: progress × worth
 const groveShare = (p) => (p.progress * worthOf(p)) / 100;
 // past Clearing tends add their worth too (see "past Clearing tends")
@@ -960,7 +961,8 @@ const WOOD = '#b07a4f', STEEL = '#aebdc4', SHINE = '#e8f0f2';
 
 // Token types. Each token's type is picked before it's earned and kept in state.grove.picks
 // (pick i = token i+1, never changed), so a token that withers grows back as the same type.
-const TOKEN_TYPES = {
+// These four are the personal edition's; the public edition has only REWARD_TOKENS (see applyEdition).
+const PERSONAL_TOKENS = {
   terraform: {
     name: 'Terraform', emoji: '⛏️', blurb: 'Shape the land', locked: true, // the coin is a shovel; 🪏 is too new for macOS 15.1
     svg: coinSvg(['...TTT...', '...T.T...', '....T....', '....T....', '....T....', '....T....', '..SSSSS..', '..SLSSS..', '..SLSSS..', '...SSS...', '....S....'],
@@ -982,13 +984,26 @@ const TOKEN_TYPES = {
       { H: STEEL, L: SHINE, T: WOOD }),
   },
 };
+// The public edition's one token: a Reward (a cake). Nothing is picked; every token is one.
+const REWARD_TOKENS = {
+  reward: {
+    name: 'Reward', emoji: '🎂', blurb: 'Treat yourself',
+    svg: coinSvg(['....F....', '....C....', '....C....', '.WWWWWWW.', '.SWSSWSW.', '.SSSSSSS.', '.WWWWWWW.', '.SSSSSSS.', '.SSSSSSS.', 'PPPPPPPPP', '.........'],
+      { F: '#ffc94a', C: '#f48fb1', W: '#fff4e6', S: '#e0a56a', P: STEEL }),
+  },
+};
+// Which Grove this is ('public' or 'personal', from GET /api/edition). applyEdition() sets these in init().
+let EDITION = 'personal';
+let TOKEN_TYPES = PERSONAL_TOKENS;
+const isPublic = () => EDITION === 'public';
 // an earned token whose type hasn't been picked yet
 const UNCHOSEN_SVG = coinSvg(['.........', '...QQQ...', '..Q...Q..', '......Q..', '.....Q...', '....Q....', '....Q....', '.........', '....Q....', '.........', '.........'],
   { Q: '#f5d36b' }, 'rgba(245, 211, 107, 0.45)');
-const tokenTypeAt = (i) => state.grove.picks[i]?.type || null; // the type of token i+1
+// the type of token i+1 (always a Reward in the public edition)
+const tokenTypeAt = (i) => (isPublic() ? 'reward' : state.grove.picks[i]?.type || null);
 const typeName = (t) => TOKEN_TYPES[t]?.name || 'unchosen';
 // The next token (or one already grown) has no type yet, so it's time to choose
-const needsPick = (tokens = groveState().tokens) => state.grove.picks.length <= tokens;
+const needsPick = (tokens = groveState().tokens) => !isPublic() && state.grove.picks.length <= tokens;
 // "a Design" / "An unchosen"
 const aType = (t, cap = false) => {
   const n = typeName(t);
@@ -1294,6 +1309,11 @@ function submitSpend() {
 function renderGrovePick(g) {
   const picks = state.grove.picks;
   const toGo = `${fmtPct(round1(100 - g.bar))}% to go`;
+  if (isPublic()) {
+    const r = TOKEN_TYPES.reward;
+    $('#grovePick').innerHTML = `<p class="pick-next"><span>Next token: <span class="pick-lock">${r.svg}<b>${r.name}</b></span> · ${toGo}</span></p>`;
+    return;
+  }
   if (needsPick(g.tokens)) {
     const slot = picks.length;
     const head = slot < g.tokens
@@ -2665,6 +2685,7 @@ function letterDate(iso) {
 }
 
 function openRookery() {
+  if (isPublic()) { openGrove(); return; } // no Rookery in the public edition
   closeMenus();
   if (!rookeryOpen) rookeryReturnId = state.activeId || (vaultOpen ? HOME : null) || (groveOpen ? groveReturnId : null) || (todoOpen ? todoReturnId : null) || (questOpen ? questReturnId : null) || (mindOpen ? mindReturnId : null) || plantReturnId;
   closeTodoView();
@@ -5711,7 +5732,17 @@ function wire() {
   });
 }
 
+// Match the page to the server's edition. The public edition has no Rookery and only Reward tokens.
+function applyEdition(edition) {
+  EDITION = edition === 'public' ? 'public' : 'personal';
+  TOKEN_TYPES = isPublic() ? REWARD_TOKENS : PERSONAL_TOKENS;
+  document.body.classList.toggle('edition-public', isPublic());
+}
+
 async function init() {
+  // first, so nothing is drawn with the wrong tokens; a server from before editions is a personal one
+  try { applyEdition((await api.edition()).edition); }
+  catch { applyEdition('personal'); }
   buildForest();
   startSky();
   flask = new Flask();
@@ -5730,9 +5761,11 @@ async function init() {
   // on its own, so a server that hasn't been restarted since Quest was added still loads the rest
   try { state.quests = await api.quests(); }
   catch (e) { toast(`Couldn't load your quests:${e.message}. Try restarting Grove.`); }
-  // the same for the Rookery's letters
-  try { state.letters = await api.letters(); }
-  catch (e) { toast(`Couldn't reach the Rookery: ${e.message}. Try restarting Grove.`); }
+  // the same for the Rookery's letters (personal edition only)
+  if (!isPublic()) {
+    try { state.letters = await api.letters(); }
+    catch (e) { toast(`Couldn't reach the Rookery: ${e.message}. Try restarting Grove.`); }
+  }
   await refreshTemplates();
   const fromHash = location.hash.slice(1);
   if (fromHash === 'vault') { openVault(); return; }

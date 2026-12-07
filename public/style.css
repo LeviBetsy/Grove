@@ -343,6 +343,8 @@ button, input { font: inherit; color: inherit; }
 .todo-empty { padding: 8px 4px; font-family: 'Newsreader', Georgia, serif; font-style: italic; font-size: 17px; color: rgba(44, 37, 25, 0.42); }
 
 /* ---------------- The Rookery: a raven's roost. Dark pine board, aged parchment, wax seals ---------------- */
+/* personal edition only (applyEdition in app.js) */
+.edition-public #rookeryBtn, .edition-public #rookeryView { display: none !important; }
 .rookery .todo-board {
   border-color: #1c1a22;
   background:

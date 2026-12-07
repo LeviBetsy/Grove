@@ -23,6 +23,14 @@ PORT=5000 npm start  # different port
 GROVE_DATA_DIR=/some/dir npm start  # keep the data files somewhere else
 ```
 
+- **Editions.** `npm start` runs the **public** edition (what users clone); `npm run start:me`
+  (`GROVE_EDITION=personal`) runs mine. `EDITION`/`PERSONAL` in `server.js`; the page asks `GET /api/edition`
+  in `init()` and `applyEdition()` sets `EDITION`, `TOKEN_TYPES` and `body.edition-public` (a server without
+  the endpoint counts as personal). Public: no Rookery (`/api/letters` refused, `#rookeryBtn` hidden,
+  `openRookery` goes to the Grove, `lettersWorth` is 0) and one token type, `reward` 🎂 (`REWARD_TOKENS`; no
+  picking: `tokenTypeAt` is always `reward`, `needsPick` false, `/api/grove/picks` refused). Personal keeps
+  `PERSONAL_TOKENS` and everything else as it was. **Any new personal-only feature must be gated the same way.**
+  Users clone the `release` branch; I ship by updating it to `main` (`git push origin main:release`).
 - Needs Node 18+. **There are no dependencies.** Keep it that way: use only Node built-ins on the
   server and vanilla JS (ES modules) in the browser, with no bundler or framework.
 - The server binds to `127.0.0.1` only.
