@@ -51,7 +51,11 @@ Your notebook pages live separately in `data/journal.json`, and your Mind Space 
   runs off the clock, so a reload shows the same time of day.
 
 Grove opens on the **Grove** view, your master bar and tokens (also the Grove logo, or `#grove`). The
-**Tree Vault** week planner is a click away in the top bar (see **Tree Vault** below). There used to be a
+**Tree Vault** week planner is a click away in the top bar (see **Tree Vault** below). New here? Click the
+**book with a ?** next to the Grove title for a short guide: it lights up the Grove bar, your tokens, the
+campfire and each button in the top bar in turn and explains what they do (**← →** or Next/Back to step,
+**Esc** to close). In the public edition the guide opens on its own the first time you open Grove in a
+browser. There used to be a
 **Today** board as well; it has been removed. Its old plans are still in `data/projects.json` as
 `plans`, `hidden` and `slots`, but nothing reads them any more.
 

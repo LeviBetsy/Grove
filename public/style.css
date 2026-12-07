@@ -1329,6 +1329,40 @@ button.stask-size:focus-visible { outline: 2px solid var(--gold); outline-offset
 /* It reuses the project view: the flask shows the looped Grove bar, tracker controls are hidden */
 .grove-mode .title-row .icon-btn, .grove-mode #archivedBadge,
 .grove-mode #legPanel, .grove-mode #taskPanel, .grove-mode #finish { display: none !important; }
+/* the guide's book: only in the Grove view, after the title */
+.guide-btn { display: none; }
+.grove-mode .title-row .guide-btn.icon-btn { display: grid !important; color: var(--gold); opacity: 0.75; margin-left: 4px; }
+.grove-mode .title-row .guide-btn.icon-btn:hover { opacity: 1; background: rgba(245, 211, 107, 0.12); }
+
+/* The guide: the page dims around a spotlight, a gold arrow bobs towards it, a card explains */
+.guide { position: fixed; inset: 0; z-index: 45; }
+.guide-spot {
+  position: fixed; border-radius: 14px; pointer-events: none;
+  box-shadow: 0 0 0 200vmax rgba(3, 10, 8, 0.7), 0 0 0 2px rgba(245, 211, 107, 0.85), 0 0 26px 4px rgba(245, 211, 107, 0.35);
+  transition: left 0.35s ease, top 0.35s ease, width 0.35s ease, height 0.35s ease;
+}
+.guide-arrow {
+  position: fixed; color: var(--gold); pointer-events: none;
+  transform: translate(-50%, -50%) rotate(var(--rot, 0deg));
+  transition: left 0.35s ease, top 0.35s ease;
+  filter: drop-shadow(0 2px 8px rgba(0, 0, 0, 0.6));
+}
+.guide-arrow svg { display: block; animation: guideBob 0.9s ease-in-out infinite alternate; }
+@keyframes guideBob { from { transform: translateY(5px); } to { transform: translateY(-5px); } }
+.guide-card {
+  position: fixed; width: min(380px, calc(100vw - 24px)); padding: 18px 20px 16px;
+  background: rgba(9, 26, 22, 0.96); border: 1px solid rgba(245, 211, 107, 0.35); border-radius: var(--radius);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.55);
+  transition: left 0.35s ease, top 0.35s ease;
+}
+.guide-card h2 { font-family: var(--font-display); font-size: 22px; margin: 6px 0 8px; line-height: 1.15; }
+.guide-text { margin: 0 0 16px; color: var(--muted); line-height: 1.5; font-size: 15px; }
+.guide-foot { display: flex; align-items: center; gap: 8px; }
+.guide-foot .spacer { flex: 1; }
+.guide-dots { display: flex; gap: 4px; }
+.guide-dots i { width: 6px; height: 6px; border-radius: 50%; background: rgba(255, 255, 255, 0.18); }
+.guide-dots i.on { background: var(--gold); }
+
 .grove-panel { width: 100%; margin-top: 22px; display: flex; flex-direction: column; align-items: center; gap: 12px; }
 .grove-sum { margin: 0; color: var(--muted); font-size: 15px; }
 .grove-sum b { color: var(--gold); }

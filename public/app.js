@@ -1125,12 +1125,147 @@ function openGrove() {
   flask.facing = 1;
   groveSeen = null; // no token toasts for just opening it
   renderTabs();
+  autoGuide();
 }
 
 function leaveGrove() {
   if (groveReturnId === HOME) { openVault(); return; }
   const back = state.projects.find((p) => p.id === groveReturnId && !p.archived) || liveProjects()[0];
   setActive(back ? back.id : null);
+}
+
+// ---------- the guide: a step-through tour of Grove, opened from the book in the Grove view ----------
+// Each step lights up one thing (the first selector that is on screen), points an arrow at it and explains it.
+// Steps whose thing isn't there (the Rookery in the public edition) are left out.
+const GUIDE_STEPS = () => [
+  { at: ['#groveBtn'], title: 'The Grove: your main menu',
+    text: 'Click the Grove logo any time to come back here. This is where you spend your tokens to reward yourself.' },
+  { at: ['#flaskWrap'], title: 'The Grove bar',
+    text: 'Everything you tend pours into this potion: journey stages, routine tasks, todos you tick off. When it fills to 100%, a token grows and the potion starts again from the bottom.' },
+  { at: ['#groveTokens', '#groveSum'], title: 'Your tokens',
+    text: 'These are your tokens.' },
+  { at: ['#campfireBtn'], title: 'The campfire',
+    text: 'Spend your tokens here to reward yourself. Each token buys 1 hour: light the fire and an alarm rings when the time is up. You can bank a fire (pause it) and relight it later.' },
+  { at: ['#journeysBtn'], title: 'Journeys',
+    text: 'Plant a big goal and split it into stages, like a thesis chapter by chapter. A journey is like a project with many parts.' },
+  { at: ['#routinesBtn'], title: 'Routines',
+    text: 'Daily checklists, like getting up or bedtime. A fresh one starts each day, and every task you tick fills its share.' },
+  { at: ['#todoBtn'], title: 'Todos',
+    text: 'One list that is always here. Each todo fills up to 20% of the Grove bar when you tick it off.' },
+  { at: ['#questBtn'], title: 'Quest',
+    text: 'Things you want to change about yourself. Only focus on two things at a time. Quests don\'t fill the Grove: they\'re just for you.' },
+  { at: ['#rookeryBtn'], title: 'The Rookery',
+    text: 'Every job application you send is a letter a raven carries off. Each one fills 5% of the Grove bar.' },
+  { at: ['#mindBtn'], title: 'Mind Space',
+    text: 'A night sky for analyzing thoughts.' },
+  { at: ['#vaultBtn'], title: 'Tree Vault',
+    text: 'Plan your week. Drag routines, journeys and todos onto the days as blocks, and stretch them to fit.' },
+  { at: ['#journalBtn'], title: 'Notebook',
+    text: 'A notebook for writing whatever is on your mind. Pages save themselves as you type.' },
+  { at: ['#archiveBtn'], title: 'Archive',
+    text: 'Journeys and routines you archive rest here. They still count in the Grove, and you can restore them.' },
+];
+const shownEl = (sel) => { const el = $(sel); return el && el.getClientRects().length ? el : null; };
+const guide = { steps: [], i: 0, open: false };
+// The public edition opens the guide on its own the first time the Grove view shows in this browser
+const GUIDE_SEEN = 'grove.guide.seen';
+const guideSeen = () => { try { return !!localStorage.getItem(GUIDE_SEEN); } catch { return true; } };
+function autoGuide() {
+  if (!isPublic() || guideSeen()) return;
+  // let the tokens and the potion settle first; skip it if the Grove was left meanwhile
+  setTimeout(() => { if (groveOpen && !guide.open && !guideSeen()) openGuide(); }, 700);
+}
+
+function openGuide() {
+  if (!groveOpen) return;
+  try { localStorage.setItem(GUIDE_SEEN, '1'); } catch { /* private window: it may show again */ }
+  closeMenus();
+  guide.steps = GUIDE_STEPS().map((s) => ({ ...s, el: s.at.map(shownEl).find(Boolean) })).filter((s) => s.el);
+  if (!guide.steps.length) return;
+  guide.i = 0;
+  guide.open = true;
+  $('#guide').hidden = false;
+  window.addEventListener('keydown', guideKey, true);
+  window.addEventListener('resize', placeGuide);
+  window.addEventListener('scroll', placeGuide, true);
+  showGuideStep();
+}
+
+function closeGuide() {
+  if (!guide.open) return;
+  guide.open = false;
+  $('#guide').hidden = true;
+  window.removeEventListener('keydown', guideKey, true);
+  window.removeEventListener('resize', placeGuide);
+  window.removeEventListener('scroll', placeGuide, true);
+  $('#guideBtn').focus();
+}
+
+function stepGuide(by) {
+  const i = guide.i + by;
+  if (i >= guide.steps.length) { closeGuide(); return; }
+  guide.i = clamp(i, 0, guide.steps.length - 1);
+  showGuideStep();
+}
+
+function showGuideStep() {
+  const { steps, i } = guide;
+  const s = steps[i];
+  $('#guideStep').textContent = `${i + 1} of ${steps.length}`;
+  $('#guideTitle').textContent = s.title;
+  $('#guideText').textContent = s.text;
+  $('#guideDots').innerHTML = steps.map((_, k) => `<i class="${k === i ? 'on' : ''}"></i>`).join('');
+  $('#guideBack').disabled = i === 0;
+  const last = i === steps.length - 1;
+  $('#guideNext').textContent = last ? 'Done' : 'Next';
+  $('#guideSkip').hidden = last;
+  // bring it into view (the topbar is sticky, so only things in the page scroll)
+  const r = s.el.getBoundingClientRect();
+  if (r.top < 70 || r.bottom > innerHeight) s.el.scrollIntoView({ block: 'center', behavior: 'instant' });
+  placeGuide();
+  $('#guideNext').focus({ preventScroll: true });
+}
+
+// Spotlight the step's thing, then put the card where it fits (below, above, beside) with the arrow between
+function placeGuide() {
+  if (!guide.open) return;
+  const el = guide.steps[guide.i].el;
+  const PAD = 8, GAP = 64, EDGE = 12;
+  const r = el.getBoundingClientRect();
+  const spot = { left: r.left - PAD, top: r.top - PAD, width: r.width + PAD * 2, height: r.height + PAD * 2 };
+  Object.assign($('#guideSpot').style, Object.fromEntries(Object.entries(spot).map(([k, v]) => [k, `${v}px`])));
+  const card = $('#guideCard');
+  const cw = card.offsetWidth, ch = card.offsetHeight;
+  const bottom = spot.top + spot.height, right = spot.left + spot.width;
+  const cx = spot.left + spot.width / 2, cy = spot.top + spot.height / 2;
+  const fitX = (x) => clamp(x, EDGE, innerWidth - cw - EDGE);
+  const fitY = (y) => clamp(y, EDGE, innerHeight - ch - EDGE);
+  let x, y, ax, ay, rot;
+  if (bottom + GAP + ch + EDGE <= innerHeight) {          // below, arrow pointing up at it
+    x = fitX(cx - cw / 2); y = bottom + GAP; ax = cx; ay = bottom + GAP / 2; rot = 0;
+  } else if (spot.top - GAP - ch - EDGE >= 0) {           // above, pointing down
+    x = fitX(cx - cw / 2); y = spot.top - GAP - ch; ax = cx; ay = spot.top - GAP / 2; rot = 180;
+  } else if (right + GAP + cw + EDGE <= innerWidth) {     // to the right, pointing left
+    x = right + GAP; y = fitY(cy - ch / 2); ax = right + GAP / 2; ay = cy; rot = -90;
+  } else {                                                // to the left, pointing right
+    x = Math.max(EDGE, spot.left - GAP - cw); y = fitY(cy - ch / 2); ax = spot.left - GAP / 2; ay = cy; rot = 90;
+  }
+  card.style.left = `${x}px`;
+  card.style.top = `${y}px`;
+  const arrow = $('#guideArrow');
+  arrow.style.left = `${ax}px`;
+  arrow.style.top = `${ay}px`;
+  arrow.style.setProperty('--rot', `${rot}deg`);
+}
+
+function guideKey(e) {
+  if (!guide.open) return;
+  if (e.key === 'Escape') closeGuide();
+  else if (e.key === 'ArrowRight') stepGuide(1);
+  else if (e.key === 'ArrowLeft') stepGuide(-1);
+  else return; // Tab, Enter and Space work on the card's buttons as usual
+  e.preventDefault();
+  e.stopPropagation();
 }
 
 function renderGrovePanel(g) {
@@ -5684,6 +5819,11 @@ function wire() {
     if (b) { closeMenus(); setActive(b.dataset.project); }
   });
   document.addEventListener('click', (e) => { if (!e.target.closest('.menu-wrap')) closeMenus(); });
+  // the guide (Grove view's book)
+  $('#guideBtn').addEventListener('click', openGuide);
+  $('#guideNext').addEventListener('click', () => stepGuide(1));
+  $('#guideBack').addEventListener('click', () => stepGuide(-1));
+  $('#guideSkip').addEventListener('click', closeGuide);
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
     const menuOpen = !$('#journeysMenu').hidden || !$('#routinesMenu').hidden || !$('#archiveMenu').hidden;

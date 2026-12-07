@@ -143,6 +143,14 @@ Grove view (`openGrove`, hash `#grove`, opened from the `#groveBtn` logo) reuses
 `.grove-mode` (`state.activeId` is null, `groveOpen` is true) with `#grovePanel` (no history log, on purpose). `renderGrove()` runs on every `renderTabs()`
 and toasts tokens sprouting/withering by comparing with `groveSeen`. `parseWorth` in `server.js` validates it.
 
+**The guide.** The book with a ? (`#guideBtn`, shown only in `.grove-mode`) runs a step-through tour: `#guide`
+dims the page around `#guideSpot`, `#guideArrow` points at the lit element and `#guideCard` explains it
+(`GUIDE_STEPS`, each with selectors in `at`, the first one on screen wins; steps with none showing, like the
+Rookery in the public edition, are left out). `placeGuide` puts the card below, above or beside the target.
+← → / Esc work through `guideKey` (capture, so Esc doesn't leave the Grove). The public edition opens it on
+its own the first time the Grove view shows in a browser (`autoGuide`, localStorage `grove.guide.seen`).
+If you add a topbar button or a Grove panel part, add a step for it.
+
 **Token types.** Tokens are typed: `terraform` (shovel), `recruit` (tree), `design` (blueprint),
 `building` (hammer) (`TOKEN_TYPES` in both files; coins drawn by `coinSvg`). A type with
 `locked: true` in `app.js` (currently all but `design`) shows as a greyed "Locked" card that can't be picked. The only stored Grove data is
