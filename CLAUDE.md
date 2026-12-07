@@ -5,14 +5,15 @@
 **Grove** is a personal, forest-themed progress tracker that runs locally on my laptop. I use it to
 enter **projects** (long-running goals like a thesis) and **daily routines** (checklists like
 "Get out of bed" or "Bedtime"), then track my progress on them through the day. Each tracker is
-shown as a potion flask that fills from 0 to 100%, with a pixel-art hero walking along the top
-and a log of my progress (the Trail log) below.
+shown as a potion flask that fills from 0 to 100%, with a pixel-art hero walking along the top.
 
 It is a single-user app. It has no accounts, no cloud and no build step.
 
-**It runs on my Mac and is used in a desktop browser on that Mac, not on a phone.** Design and
-test for a laptop screen with a mouse/trackpad and keyboard. Mobile layouts and touch support are
-not a priority, so don't spend effort on them unless I ask.
+**It runs on my Mac and is mostly used in a desktop browser on that Mac.** Design and
+test for a laptop screen with a mouse/trackpad and keyboard. I also sometimes **view it from my phone over
+Tailscale** (the phone is on my tailnet with the Mac that hosts the server). The phone is for looking at things,
+not editing them. Mobile layouts and touch support are not a priority unless I ask. So far the only
+phone-specific part is the view-only Mind Space (see Mind Space below).
 
 ## Running it
 
@@ -32,7 +33,7 @@ GROVE_DATA_DIR=/some/dir npm start  # keep the data files somewhere else
 | Path | Role |
 | --- | --- |
 | `server.js` | The whole backend: an `http` server, a JSON API, static file serving and persistence |
-| `public/index.html` | Page markup: topbar (Grove logo button `#groveBtn`, `#todoBtn`, `#questBtn` and `#mindBtn` buttons, Routines menu, Archive menu, ＋ Plant button), stage (plant view + project view with stage bars `#legs`), trail section `#trail` (the Trail log; there is no chart or stats panel, removed on purpose), editor sheet `<dialog id="sheet">` |
+| `public/index.html` | Page markup: topbar (Grove logo button `#groveBtn`, `#todoBtn`, `#questBtn`, `#rookeryBtn`, `#mindBtn` and `#vaultBtn` buttons, Routines menu, Archive menu; the ＋ Plant button was removed on purpose), stage (plant view + project view with stage bars `#legs`; there is no Trail log, chart or stats panel, all removed on purpose: history is still stored for undo and the Grove total, just not shown), editor sheet `<dialog id="sheet">` |
 | `public/app.js` | All frontend logic: forest backdrop (with a 20-minute day/night cycle: `skyAt`/`tickSky` set CSS variables on `.forest`; rain: each 10-minute wall-clock slot has a seeded 20% roll, never two slots in a row, `rainsIn`/`tickRain` toggle `.raining` on `.forest` for the `.rain-veil` grey and the `#rain` drops, which are one canvas drawn by `drawRain` on every screen refresh (no frame cap, on purpose: a 30 fps cap made the drops jump; their speed comes from the clock) and only while it rains or fades out (`startRain`/`stopRain`); don't go back to an element per drop, it lagged the UI), `Flask` class (SVG potion + hero animation), state, rendering, actions, event wiring |
 | `public/sprite.js` | Pixel-art hero drawn from character grids (`HEAD`, `BODY`, `LEGS`) and a `PALETTE` |
 | `public/style.css` | Forest/night theme |
@@ -55,11 +56,11 @@ entries given `stage/stageFrom/stageTo` so undo works) and keeps the original fi
 projects back.
 
 New trackers are planted from the **plant view** (`#empty`): shown when nothing is active, either
-because nothing exists yet or via the topbar **＋ Plant** button (`openPlantView`, which remembers
+because nothing exists yet or via **＋ New journey** in the Journeys menu (`openPlantView`, which remembers
 `plantReturnId` for "← Back"/Esc). It has Journey / Routine cards (`plantKind`) and a name
 form. Both open the **editor sheet** (`#sheet`,
 `openSheet(mode, { item, name })`). The sheet edits rows; `EDITORS` in `app.js` holds
-the wording and rules per mode (routine: names only, `pct: false`; journey: name + share, total exactly 100).
+the wording and rules per mode (routine: names only, `sized: false`; journey: name + size, `sized: true`).
 
 1. **Routine instance.** Created from a template in `data/templates.json`, one per template per
    **local calendar day** (`date: "YYYY-MM-DD"`). It is named like `Bedtime Nov 15` and carries
@@ -70,19 +71,22 @@ the wording and rules per mode (routine: names only, `pct: false`; journey: name
    days may have `completed: true`, which still counts as 100 until a task is unticked. Manual
    controls, undo and `/progress` are rejected for these.
 
-   **Early bonus.** A template may carry `bonusBy: "HH:MM"` (local time, `parseBonusBy` in `server.js`;
-   the sheet's `#sheetBonus`, routines only), copied to each day instance at start (and to today's
-   instance on `PUT` with `date`, like `worth`). It is **never stored as earned**: `bonusState` in `app.js`
-   compares the last task's `doneAt` (`finishedAt`) with `date` + `bonusBy`; when earned, `bonusPct` =
-   30% of progress (`BONUS_RATE`) is added in `groveShare`, which `groveTotal` sums, and `groveTimeline`
-   logs it at `finishedAt`. The flask itself stays at 100.
+   **The early bonus was removed on purpose** (finish before a `bonusBy` time for +30% in the Grove). Don't
+   bring it back. Older templates and day instances may still carry `bonusBy`; it is ignored, and saving a
+   routine from the app drops it from `templates.json`.
 
    Routines have no time limit (racing the clock was removed on purpose). Older templates may still
-   carry `minutes` and older days `timer`, which are ignored; old `kind: "timer"` history entries
-   still show in the Trail log.
-2. **Journey.** A goal split into named stages: `stages: [{ id: "s1", name, share, progress }]`.
-   Shares must add up to **exactly 100** (enforced by `stagesFromBody()` on the server and the
-   sheet in the UI). Overall `progress` is **derived**: `sum(share × stage progress / 100)`
+   carry `minutes` and older days `timer`, which are ignored, and old `kind: "timer"` history entries
+   are kept as they are.
+2. **Journey.** A goal split into named stages: `stages: [{ id: "s1", name, size?, share, progress }]`.
+   Shares add up to **exactly 100** and are **never typed**: each stage has a `size` like stage tasks
+   (`s`/`m`/`l`/`xl`, missing = `m`, never stored as `m`), and `stagesFromBody()` sets `share` from the
+   sizes with `sharesOf` (in both files: weight ÷ all weights, rounded down to tenths, leftover tenths
+   by largest remainder). The sheet shows a S/M/L/XL picker per stage (`.te-size`, `pickRowSize`) with
+   its live share and the split as one bar (`#sheetTotal`); typed percentages and Split evenly were
+   removed on purpose. `share` is still stored and is what progress uses, so journeys saved before
+   sizes keep their typed shares until reshaped; the sheet opens those at the nearest sizes
+   (`guessSize`, `sheet.guessed` shows a note). Overall `progress` is **derived**: `sum(share × stage progress / 100)`
    (`journeyProgress`, same formula in `server.js` and `app.js`). The flask can't be dragged;
    ←/→ (`canFill`) act on the **selected stage**
    (`selectedStage`, `stagePick`) via `nudge()` → `commitStage()`, and each stage bar
@@ -105,7 +109,8 @@ the wording and rules per mode (routine: names only, `pct: false`; journey: name
    input (`addingTaskFor`), and only the selected stage's tasks render (`stageTasksHtml`), and only
    while it's expanded: stages start collapsed; `pickStage` selects + expands an unselected stage
    and toggles `expandedStages` (session only) on the selected one; the ＋ always expands.
-   Stages, tasks and smaller tasks reorder with hover ↑/↓ arrows (`{ by }`) or hold-and-drag
+   Stages, tasks and smaller tasks reorder by hold-and-drag only (their hover ↑/↓ arrows were removed
+   on purpose; the server still accepts `{ by }`)
    (`armHold` → `beginReorder`/`dragReorder`/`endReorder`, then `dropStage`/`dropTask` send `{ to }`,
    optimistic). Because of the hold, stage picking runs on click, not pointerdown; `renderLegs` is a
    no-op while `reorder` is active.
@@ -127,8 +132,7 @@ it isn't archived. The Grove is **never stored**: `groveTotal = Σ progress × w
 trackers (archived count, deleted don't), `tokens = floor(total / 100)`, bar = the remainder
 (`groveState` in `app.js`). Because it's derived, decreases revoke tokens with no special code. The
 Grove view (`openGrove`, hash `#grove`, opened from the `#groveBtn` logo) reuses the project view in
-`.grove-mode` (`state.activeId` is null, `groveOpen` is true) with `#grovePanel`, a merged-history
-log (`groveTimeline` → `renderGroveTrail`). `renderGrove()` runs on every `renderTabs()`
+`.grove-mode` (`state.activeId` is null, `groveOpen` is true) with `#grovePanel` (no history log, on purpose). `renderGrove()` runs on every `renderTabs()`
 and toasts tokens sprouting/withering by comparing with `groveSeen`. `parseWorth` in `server.js` validates it.
 
 **Token types.** Tokens are typed: `terraform` (shovel), `recruit` (tree), `design` (blueprint),
@@ -151,11 +155,12 @@ the server sets `endsAt = at + count h` and, like picks, only checks the `slot =
 grown per type minus spent per type, plus unchosen ones; spent coins leave `#groveTokens` and the
 topbar 🪙 count. Burning timers render in `#groveFires` (`renderCampfire`, reusing `.race` styles), and
 `scheduleAlarms` keeps one timeout per fire (key `fire:<id>`) that calls `ringFire` (same `playAlarm`
-chime + `Notification`). The Grove trail logs spends and burn-outs. No early stop, by design.
+chime + `Notification`). No early stop, by design.
 A fire can be **paused** (⏸ on its row, `toggleFirePause` → `POST /api/grove/spends/:id/pause { paused }`):
 the spend gets `pausedAt`; resuming moves `endsAt` later by the paused time, adds it to `pausedMs` and drops
 `pausedAt`. `fireLeft` measures to `pausedAt` while paused, paused fires get no alarm, and the alarm key is
 `fire:<id>:<endsAt>` so a resumed fire drops its old timeout. Pausing is the one edit allowed on a spend.
+There is no owl debt for now (see Tree Vault), so every new spend is a fire.
 
 **Todos.** Not a tracker: a single always-there list in `db.todos` (`projects.json`, absent on older
 files so the server makes it `[]` on first use): `[{ id, name, worth, createdAt, done, doneAt }]`.
@@ -166,15 +171,13 @@ renamed and re-worthed via the hover ✎ or by clicking its 🌳 worth tag (`tod
 `data-edit-worth`, `startTodoEdit`/`finishTodoEdit`; Enter or blur saves, Esc cancels). Every
 `/api/todos` write returns the whole list (`state.todos`, written via `todoWrite` on `queue`). UI: the
 wooden `#todoBtn` sign before `#tabs` opens `#todoView` (`openTodoView`, hash `#todos`, `todoOpen` /
-`todoReturnId` like the Grove view; `setActive` and `openGrove` call `closeTodoView`). Ticked todos
-show in the Grove trail (`groveTimeline` events with `todo`).
+`todoReturnId` like the Grove view; `setActive` and `openGrove` call `closeTodoView`).
 
 **The Clearing was removed** (life areas you tended every few days). Don't bring it back. Its saved data,
 `db.areas` in `projects.json` (`[{ id, name, emoji, every, worth, createdAt, tends: [{ id, at, note, worth, levels? }] }]`,
 absent on older files), is kept as it is and is read-only: `GET /api/areas` returns it and every other `/api/areas`
 call is refused. The past tends **still count in the Grove** on purpose (`groveTotal` adds `areasWorth()`, each tend
-worth `tendWorth`) and still show in the Grove trail (`groveTimeline` events with `tend`). Old `area:` pins and
-hidden keys on Today are just skipped.
+worth `tendWorth`).
 
 **Quest (things to change about yourself and fulfill).** Not trackers, and they **add nothing to the Grove**: `db.quests` in
 `projects.json` (absent on older files, so the server makes it `[]` on first use):
@@ -190,39 +193,25 @@ Writes go through `questWrite` on `queue`, and every `/api/quests` write returns
 separately, so a server that hasn't been restarted still loads everything else. The ✎ form (`questEditing`) keeps its text
 across re-renders and when you leave the view; opening another one saves it. Pick and Put down ignore the second click of
 a double click, since the cards move under the pointer. Descriptions only show on hover or keyboard focus: any element
-with `data-quest-tip="<id>"` shows the shared `#questTip` (`showQuestTip`). On Today, `#todayQuest` (`renderTodayQuest`)
-shows **only the picked names**, and is hidden when there are none. Quests aren't plan items: they can't be pinned,
-cleared or scheduled.
+with `data-quest-tip="<id>"` shows the shared `#questTip` (`showQuestTip`). The Tree Vault's header pins **only the
+picked names** (`#vaultQuest`, `renderVaultQuest`, called from `renderVault`) between the title and the week arrows,
+hidden when there are none. Clicking a name there opens the Quest view. Quests can't be booked in the Tree Vault.
 
-**Today board (the home view).** `#todayView`, hash `#today`, opened by the `#todayBtn` sign (first in the
-topbar) and by `init()` when the hash is empty or unknown. `todayOpen` / `todayReturnId` / `openToday` /
-`closeToday` / `leaveToday` follow the Todos pattern (`setActive`, `openGrove`, `openTodoView`, `openQuests`,
-`openMindSpace` call `closeToday`; views opened from Today get the return value `TODAY` and go back to it). Esc does nothing
-on Today itself. It gathers everything open into three lanes, all derived on each `renderToday()` (called from
-`renderTabs`): Routines (each template matched to today's instance: Start, open tasks as ticks; started
-first), Journeys (one row per live journey: name and potion bar; its stages and
-tasks are **not** listed on purpose, the work happens in the journey), Todos (open ones + a quick-add).
-Rows show names only, no description line. Rows are items from `routineItem` / `journeyItem` / `todoItem`
-and act via the existing functions, which take an optional tracker id for this
-(`toggleTask(taskId, id)`, `startRoutine(tid, { stay: true })`). Clicking a row's name opens
-its own view (`setActive`, `openTodoView`). The **plan**: `db.plans` in `projects.json`
-(absent on older files, made `{}` on first use): `{ "YYYY-MM-DD": ["<pin key>", ...] }`, keys
-`todo:<id>`, `routine:<templateId>`, `journey:<id>` (max 40 per day, 200 chars each, deduped;
-older `task:`/`stage:`/`area:` pins are just skipped). The hover ✕ on a lane row (`hideFromToday`) clears it off the
-board for that day only: `db.hidden` (same shape and keys, max 300), and a new day starts with nothing hidden.
-Each lane ends with "↺ Bring back N cleared" (`unhideLane`). Hiding doesn't touch the plan strip. ☆
-(`togglePin`) and ✕ go through `savePlan({ pins } | { hidden })`, optimistic on `queue`, whole list each time;
-`state.plan = { date, pins, hidden }`, refetched by `loadPlan` when the local day changes. `resolvePin` skips
-pins whose thing is gone (no server cleanup). Done pins stay in the strip, faded. `#todayCount` = pins still open.
-The **day planner** (`.day-plan` aside, `renderDay`): `db.slots` (absent on older files, made `{}`):
-`{ "YYYY-MM-DD": { "<pin key>": [starts] } }`, each start a half hour in hours 0–23.5 (`9.5` = 9:30), max 40 blocks per
-day, sent as `savePlan({ slots })` (`state.plan.slots`, read with `hoursOf`). Older days hold whole hours (read as the :00
-half) or a single number per key; the server returns it as a list. A thing can have several blocks, at most one per slot.
-Every block is 30 minutes; there is no duration, on purpose. The column is 48 `.day-hour` rows (`data-hour` = the start,
-`.half` on :30 rows). Rows and blocks are native HTML5 `draggable` (`wireDayDrag`, `dayDrag = { key, from }`; `renderToday` waits while a
-drag is under way): a row dropped on a `.day-hour` adds a block via `scheduleAt` (also pins it), a block dropped there
-moves only that block, and a block dropped on the plan strip or its ✕ removes only that block. Unpinning
-(`togglePin`) drops all its blocks. `DAY_HOUR_H` in `app.js` is px per hour and must be twice the `.day-hour` height in `style.css`.
+**The Rookery (job applications).** Not a tracker: `db.letters` in `projects.json` (absent on older files, so the
+server makes it `[]` on first use): `[{ id, company, position, note, worth, sentAt }]`. A raven's roost: each
+application is a sealed letter to a keep (company) for a post (position). `company` and `position` go through
+`cleanName` (both required), `note` through `cleanNote` (optional), and `sentAt` is set by the server. Each letter
+stores `worth` = `LETTER_WORTH` (5, in both files) when sent, so changing the rate never rewrites old letters
+(read with `letterWorth`, missing = 5). Every letter adds its worth to `groveTotal` (`lettersWorth`). **Kept simple on
+purpose**: send and take back only (no edit, statuses or follow-ups). UI: `#rookeryView` (hash `#rookery`,
+`rookeryOpen` / `rookeryReturnId` like Quest; every other open function and `setActive` call `closeRookery`), reusing
+the todo board with a `.rookery` look (dark pine board, parchment, wax seals, pixel raven `ravenSvg`). Writes go
+through `letterWrite` on `queue`; every `/api/letters` write returns the whole list. `init()` loads letters
+separately, like quests. `#rookeryCount` on the topbar button shows how many were sent.
+
+**The Today board was removed** (lanes of everything open, a pinned day plan and a half-hour day planner). The Tree
+Vault is the scheduler now. Don't bring Today back. Its saved data, `db.plans`, `db.hidden` and `db.slots` in
+`projects.json`, is left in the file as it is; nothing reads it and there is no `/api/plan` any more.
 
 There are no topbar tabs any more: journeys and routines are opened from the `#journeysMenu` and
 `#routinesMenu` dropdowns. Their rows, and the open todos in `#todoList`, reorder by hold-and-drag only (no
@@ -230,8 +219,8 @@ arrows, on purpose): `armHold` → `dropJourney` / `dropRoutine` / `dropTodo`, a
 (optimistic on `queue`, puts the row back on error). `{ to }` counts only the rows in that list (live journeys, all
 templates, open todos); everything else keeps its place (`moveAmong` in `server.js`). The order is simply that of
 `db.projects`, `templates.json` and `db.todos`. `renderJourneysMenu`, `renderRoutinesMenu` and `renderTodos`
-are no-ops while `reorder` is active. Today's lanes follow these orders (routines are still grouped started
-first, full journeys last) but can't be reordered there, since dragging their rows is for the day planner.
+are no-ops while `reorder` is active. The Tree Vault's ledger follows these orders but can't be reordered there,
+since dragging its names is for booking them.
 
 Any kind can be **archived** (`archived`, `archivedAt`). Archived trackers leave the tabs, show
 in the Archive menu and are read-only until restored.
@@ -240,10 +229,10 @@ in the Archive menu and are read-only until restored.
 
 ```
 GET    /api/projects
-POST   /api/projects                     { name, worth?, stages: [{ name, share }] }   always a journey
+POST   /api/projects                     { name, worth?, stages: [{ name, size? }] }   always a journey; size s|m|l|xl sets the shares
 PATCH  /api/projects/:id                 { name }
 DELETE /api/projects/:id
-PUT    /api/projects/:id/stages          { name?, worth?, stages: [{ id?, name, share }] }  journeys only
+PUT    /api/projects/:id/stages          { name?, worth?, stages: [{ id?, name, size? }] }  journeys only
 POST   /api/projects/:id/stages/:sid/progress  { value, note }  journeys only, stage without tasks
 POST   /api/projects/:id/stages/:sid/move      { by: -1 | 1 } or { to }  reorder a stage (saved, no history entry)
 POST   /api/projects/:id/stages/:sid/tasks      { name }         add a task to a stage
@@ -282,8 +271,9 @@ POST   /api/quests                       { name, desc? }   add a quest (not pick
 PATCH  /api/quests/:id                   { name?, desc? }  edit (its days stay); returns the list
 DELETE /api/quests/:id                                     remove it and its days; returns the list
 POST   /api/quests/:id/pick              { picked, date: "YYYY-MM-DD" }  pick (at most 2) or put down; returns the list
-GET    /api/plan/:date                                     Today board for that day: { date, pins, hidden, slots } ([] / {} if none)
-PUT    /api/plan/:date                   { pins?, hidden?, slots? } replace that day's pins (≤ 40), hidden keys (≤ 300) and/or timeline { key: [half-hour starts 0–23.5] } (≤ 40 blocks)
+GET    /api/letters                                        Rookery: [{ id, company, position, note, worth, sentAt }]
+POST   /api/letters                      { company, position, note? }  send a letter (worth 5%, dated now); returns the list
+DELETE /api/letters/:id                                    take a letter back; returns the list
 GET    /api/journal                                        notebook pages: [{ id, title, body, createdAt, updatedAt }]
 POST   /api/journal                      { title }         new page
 PATCH  /api/journal/:id                  { title?, body? } rename / save writing (body ≤ 200,000 chars)
@@ -293,9 +283,94 @@ POST   /api/mindspace                    { name, color }   new tree (color is #r
 PUT    /api/mindspace/:id                { rev, name?, color?, nodes?, links? }  save a tree; rev must match (else 409); returns it with rev + 1
 DELETE /api/mindspace/:id                                  remove a tree
 POST   /api/mindspace/:id/move           { to }            reorder the trees (no rev change); returns { order: [ids] }
+GET    /api/vault/:week                                    Tree Vault week (week = its Sunday): { week, blocks, before: { week, blocks } } (before = the week before's binned Saturday blocks)
+PUT    /api/vault/:week                  { blocks }        replace that week's blocks [{ id, key, day 0–6, start, end, over?, binned? }] (≤ 200, within 7–23, on quarter hours, end + over ≤ 23); any block may change, past ones too
 ```
 
-**Mind Space.** For organizing thoughts only: **never connect it to Today, the plan, the Grove or trackers.**
+**Tree Vault.** **Only a scheduler, on purpose.** It was restarted (Dec 2026): the reports (Started / Done / Skipped
+card, `db.vaultDid`, `PUT .../did`), the chain and ripple that pushed blocks, the time's-up chimes and nags, the cost
+text and `closeTodoBlocks` were all removed on purpose, because a rigid always-report calendar didn't work for the
+user. **Don't bring them back.** Nothing moves on its own and nothing rings; the user comes back when they want to and
+marks overruns by hand (red handle), drags later blocks themselves, and bins what they let go. Older files may still
+hold `db.vaultDid`; nothing reads or writes it. The owl lending out time is an idea for later, not built.
+Data: `db.vault` in `projects.json` (absent on
+older files, made `{}` on first use): `{ "<Sunday YYYY-MM-DD>": [{ id, key, day, start, end, over?, binned? }] }`. Weeks are **dated**
+(each real week its own list), keys point at things (`routine:<templateId>` / `journey:<id>` / `todo:<id>`, read with
+`thingOf`, which gives `{ key, lane, icon, label }`; blocks whose thing is gone are skipped, not cleaned up), `day` 0 (Sunday) to 6, `start`/`end` hours on the quarter hour
+(`VAULT_STEP` = 4 in both files, `vaultSnap` in `app.js`) with `7 ≤ start < end ≤ 23`. **The night (11 PM to 7 AM) is off-limits on every day, on purpose**: `VAULT_WAKE` /
+`VAULT_SLEEP` (in both files) bound every block. The server refuses blocks in it. The client clamps drops, moves
+and stretches to the waking hours, shades it in each column (`.vault-night`), and clips loaded blocks
+with `vaultAwake` so an older week can always be saved. Ids come from the client (`vaultId`).
+**It is not the start view any more**: `init()` opens the **Grove** view (`openGrove`) when the hash is empty, `#grove`
+or unknown, and so does an empty hash later; only `#vault` opens the Tree Vault. Views opened from the Tree Vault still
+get the return value `HOME` (which means the Tree Vault) and go back to it (`leaveGrove`, `leaveTodos`, `leaveQuests`,
+`leaveMindSpace`, `leavePlantView`). UI: `#vaultView`, hash `#vault`, `vaultOpen` /
+`vaultReturnId` like the Mind Space (every other open function and `setActive` call `closeVault`), `position: fixed`
+under the topbar (`--vault-top`, `layoutVault`). It has its own look (heartwood, lantern, brass, parchment), not the
+forest theme. State is `vault` in `app.js`, not `state`. `loadVault(week)` / `saveVault(blocks)` send the whole week on
+`queue`, optimistically, reloading on error. The ledger `#vaultShelf` (routines, live journeys, open todos, names only)
+and blocks use native HTML5 drag (`wireVault`): a name dropped on a day adds a 1-hour block at the quarter hour under
+the pointer, a block dropped on a day moves it (keeping its length and red overrun), a block dropped on the Neglected
+bin is binned, one dropped on the rest of the ledger is removed, and `.vault-ghost` previews the landing. Stretching uses pointer events on `.vault-grip` (`startVaultResize`, window
+listeners, Esc puts it back). `renderVault` is a no-op while `vault.drag` is set. Overlaps share the day's width
+(`packVaultDay`). `VAULT_HOUR_H` in `app.js` must equal `--vault-hour` in `style.css` (96 px, so a 15-minute block is 24 px and
+still fits one line of text; blocks under `VAULT_SHORT` (30 min) get `.short`, name and time on one line). There is no "Copy last week"
+and no help text under the ledger's title: both were removed on purpose.
+**Meal colour.** Lunch and Dinner (`VAULT_MEALS`, keys `routine:lunch` / `routine:dinner`) get `.meal`
+(`vaultTint`), a blue `--lane` of their own, on their blocks and their ledger chips. The ledger lists them
+in their own Meals section (☀ like routines, no plate icon on purpose) above Routines (`VAULT_LANES`, left out when empty); their keys are still `routine:`.
+**Intro.** The first `openVault` in a tab (`takeIntro(VAULT_INTRO)`, flag `grove.vault.intro` in sessionStorage, shared
+with the Mind Space's `takeIntro`; skipped under reduced motion),
+runs `playVaultIntro`: a `.vault-intro` overlay holding `forestCopy()` (the sky as it is now, no rain) and a huge tree
+(`vaultTreeSvg`, a 1200 × 900 drawing in `.vi-tree` scaled by `--k` to the view's height; its top is lost above the
+topbar, only branches and leaf clumps from `viLeaves` show). At its foot is a round doorway (`VI_DOOR`): an HTML
+`.vi-door` (signed "Tree Vault", with a brass `.vi-knocker`) over the dark `.vi-dark`, clipped round with `perspective`.
+Web Animations: three knocks (`KNOCKS`: knocker swings, doorway jolts, a `.vi-knock` ring, a few `.vi-leaf` fall), the
+door swings in (`rotateY`, hinge on the left, darkened by `.vi-door-shade`'s opacity), then `.vi-scene` (forest + tree)
+grows only to `SCENE_GROW` (3) around the doorway while `.vi-iris`, a black disc drawn at full size and scaled down to
+the doorway, grows with it (same sampled curve, `sceneAt` / `irisAt`) and then on until it covers the view; the overlay
+then fades out on the vault. **Keep it cheap, or it stutters:** an earlier version scaled the whole overlay ~13× with the
+forest's twinkling stars, fireflies and mist still running and big `filter`s on the tree, all repainted magnified every
+frame. So the forest copy is held still (`animation: none`, no fireflies), nothing in `.vi-scene` carries a big or
+animated `filter` (darken with an opacity layer), and nothing is scaled past `SCENE_GROW`. The week loads meanwhile. `.intro` on `#vaultView`, click/key skip and
+`closeVault` → `vaultIntro.stop` work like the Mind Space's.
+**One day on its own.** Each date in `#vaultDays` is a button (`data-focus-day`): clicking it zooms into that day
+(`focusVaultDay`, `vault.focus` 0–6, session only, reset to the week by `openVault`), clicking it again or Esc
+(`escVault`) zooms back out. Only that column is drawn, but it keeps its `data-day`, so drags are unchanged. `.focused` on `#vaultView` and `--vault-cols` (7 or 1) size the grid and the now line. While
+focused, ‹ › step a day (`stepVault`, loading the next week when crossing Saturday/Sunday) and This week reads Today.
+**No frozen past.** Every block can be added, moved, stretched or taken off at any time, past ones too: the lock on
+blocks whose time had come was removed on purpose (server and client). Clicking a block does nothing.
+`tickVault` only moves the now line every 30 s (and redraws once a new day starts, `vault.today`).
+**The red handle (overrun).** A block's optional `over` (hours on the quarter hour, `overOf`, `end + over ≤ 23`) is
+how far it ran over, set by hand when the user comes back. It hangs under the block as a red `.vault-overrun` stretch
+(`data-over-of`), and the block gets `.overran` (square bottom corners) and a red `+45 min` in its time line
+(`vaultOverLabel`). The red handle `.vault-overgrip` (`data-overgrip`) is **apart from the plan grip on purpose**: a
+small red tab at the block's bottom right (on hover) when it has no overrun, or at the foot of its red stretch.
+`startVaultResize(e, el, mode)`: `'plan'` (`.vault-grip`) moves the planned end and keeps `over` (cut to fit by 11 PM),
+`'over'` sets `over` (dragged back to the end drops it). **Nothing else moves**: `packVaultDay` and `vaultRest` use the
+block's tail (`vaultTail` = `end + over`), so a red stretch running into the next block shares the width with it
+(the clash shows side by side) and eats rest; the user drags the later blocks down themselves. `vaultAwake` clips
+`over` too.
+**Rest.** `vaultRest(day, blocks)` = gaps of `VAULT_REST_MIN` (15) or more between a day's blocks (tails included)
+(`.vault-rest`, only on days with blocks, `pointer-events: none`).
+**The Neglected bin** (`#vaultBin`, `.vault-bin`, `vaultBinHtml`), pinned (sticky) to the ledger's bottom: a block
+dropped on it gets `binned: true` (`binVaultBlock`), leaves the grid (and packing and rest) but keeps its day and
+times. It lists **today and yesterday** while this week is in view, the day on its own and the day before while one
+is zoomed in, or the whole week (newest day first) for another week. Yesterday on a Sunday comes from the week
+before: `GET` returns it as `before` (`vault.before`), and changing it goes through `editOtherWeek` (fetch that week,
+change, PUT). Bin rows (`.vault-binned`, `data-bin-id` / `data-bin-week`) drag onto a day (`kind: 'unbin'`,
+`unbinVaultBlock`: planned there again, length kept, `binned` and `over` dropped; from the week before it becomes a
+new block here) or are thrown out with their ✕ (`dropBinned`).
+**No loans.** 🦉 Ask the owl for more (borrowing 15/30/60 minutes from the rest after a block or from a later block
+given up for it, `db.vaultLoans` / `db.vaultGive`, `POST .../loan`) was removed on purpose. Older files may still hold
+empty `vaultLoans` / `vaultGive` maps; nothing reads them.
+**No token cost for now.** Stolen time used to be owed to the owl in Grove tokens (owl debt: `vaultOwl`,
+`stolenTokens`, `#owlDebt` with Pay, `debt: true` spends, and the campfire locked while owed). It was removed for now;
+the user will add it back.
+**No day verdict.** The owl's per-day judgement (`vaultVerdict`, kept / going / broken, shown as a ✓ / … / ✗
+`.vault-verdict` mark by each day's name) was removed on purpose, code and all. There is no line of owl text under the Tree Vault title (`#vaultSay` was removed on purpose).
+
+**Mind Space.** For organizing thoughts only: **never connect it to the Tree Vault, the Grove or trackers.**
 It lives apart in `data/mindspace.json` (`{ trees: [...] }`) with its own `loadMind`/`saveMind` (same tmp +
 rename queue, same exit-if-unreadable rule). A tree has `nodes: [{ id, kind, name, x, y, count? }]` (`x, y` is the
 middle of its box, in px from the middle of the sky; the name may be empty; max 300 × 200 chars; ids come from the client) and
@@ -314,12 +389,25 @@ which only flips it between `a` and `b`; its icon (`TURN_SVG`) is an arrow rotat
 `app.js`, not `state`, and is loaded on first open, not in `init()`. Changes are applied to `mind.trees` first;
 then `saveTree(id)` sends the **whole tree** on `queue`, as it is when its turn comes (`mind.dirty`). `rev` guards
 against stale windows: on a 409 or 400, `reloadTrees` takes the server's version. If the server can't be reached,
-it keeps the change and retries every 5 s. Undo (⌘Z) covers thoughts and links, per tree, this session only:
-call `rememberTree(t)` **before** changing `nodes` or `links`. All drags go through `mind.drag` (`pan` / `node` /
+it keeps the change and retries every 5 s. **Intro:** the first `openMindSpace` in a tab (`takeIntro(MIND_INTRO)`, flag
+`grove.mind.intro` in sessionStorage, so a reload doesn't replay it; skipped under reduced motion) runs
+`playMindIntro`: a `.mind-intro` overlay holding a clone of `.forest` forced to night (`forestCopy(INTRO_NIGHT)`, no rain,
+ids stripped), a hill (`MOUND_SVG`) and a telescope (`TELESCOPE_SVG`, `.mi-tube` tilts up), then a Web Animations pan:
+the overlay sinks by the view's height while only `.mind-backdrop` comes down from above, an empty space washed in the
+tree's colour (`.mi-glow`, `--lit`). After a moment `.mind-head`/`.mind-sky` fade in and the wash fades out;
+`.mind-dock` eases up slowly to 40%, then the rest of the way. Before that, the empty sky spells the phrase
+`INTRO_LINES` in constellations (`introWordsSvg`, `.mi-words` in the backdrop): letters are strokes on a 4 × 6 grid
+(`STAR_FONT`, only the letters the phrase needs), each corner a star. It has no animation of its own (letters writing
+themselves in was removed on purpose): it comes down with the sky and fades out at `WORDS_OUT`, just before the trees
+arrive. Narrow windows wrap the lines. The intro always opens the first tree (`mind.trees[0]`), not the last one open. `.mi-band` (the gradient above the forest that blends
+it into the sky) must fade out during the pan: it ends over the bottom bar, and removing it there made the bar blink.
+The trees load meanwhile. `.intro` on `#mindView` keeps the hidden parts from taking the pointer; a click or key
+finishes it; `closeMindSpace` stops it (`mindIntro.stop`). **There is no undo (⌘Z) in the Mind Space: it was removed on purpose.**
+Esc while naming a shape just placed still takes it away (`finishThought`). All drags go through `mind.drag` (`pan` / `node` /
 `link` / `seed`; `startMindDrag` → `moveMindDrag` → `dropMindDrag`, or `cancelMindDrag` on Esc) on window
 listeners. Don't use pointer capture or redraw on select (`selectMind` only toggles classes), or double-clicks
 miss their element. `drawMindLinks` draws lines under the rectangles (`#mindLinks`) and stars on top
-(`#mindJoints`), using `mind.sizes` measured in `renderThoughts`. Pan and zoom (`mind.views`) and undo aren't
+(`#mindJoints`), using `mind.sizes` measured in `renderThoughts`. Pan and zoom (`mind.views`) aren't
 saved; the last open tree is kept in localStorage (`MIND_LAST`). `wheelMindNames` moves one tree per swipe and ignores
 trackpad momentum. The names reorder by hold-and-drag (`armHold` with `horizontal`, → `dropTree`, optimistic on `queue`);
 the order is that of `mind.trees` / the file, and `renderMindNames` is a no-op while `reorder` is active. The colour is `--mind` (`tintMind`), and `--lit` is its lighter shade, so dark colours still show.
@@ -337,6 +425,16 @@ another shape adds nothing (making a new linked shape that way was removed on pu
 Kinds with `bright: true` in `app.js` (counterthought and counteraction) always have a brighter outline, and so does
 every link on them (`--bright`, and the `bright` class on their nodes, dock icons, links and joints). They must stay
 brighter when hovered or selected. The outline styles only cover shapes drawn by `mindShape`.
+**View-only on a phone.** `mindReadOnly()` (`PHONE` = `(hover: none) and (pointer: coarse)`) puts `.view-only` on
+`#mindView` (set in `renderMind`, and again when the media query changes). CSS hides the whole dock (Fit too), the side ghosts (`.mind-ghost`), ＋ New tree,
+✎, ports, ✕, `#mindLinkBar` and the tree form. In JS every edit entry point returns early (`addThought`, `nameThought`,
+`removeMindSel`, `turnLink`, `openMindForm`, the dblclick and the keys except ← →). Every sky press is a
+`pan`, a tap (no move) toggles `mind.hover` to show that shape's directions (there's no hover on touch), and a tap on a
+tree name just travels (no hold-to-reorder). The names are smaller there (`.view-only` rules in `style.css`) and a finger
+slides `#mindTrack` (`startNameSwipe` / `moveNameSwipe` / `endNameSwipe`, `mindSwipe`, touch only) without changing the open
+tree; `mindSwipe.ate` swallows the click a slide ends with, and tapping the open name re-centres it (`centerMindName`). Pinch works on any touch screen: `mindTouches`, `startPinch`, `movePinch`
+and `liftTouch` keep the sky point between the fingers under them, and `.mind-sky` has `touch-action: none`. `zoomRange()`
+lets a phone zoom out to 0.08 (the Mac keeps `MIND_ZOOM`). Never let the phone save a tree.
 **Counts:** there is no counter any more (the ＋ was removed on purpose). Older nodes may carry `count`; the server
 still keeps it (capped at `MAX_MIND_COUNT`) so saved values aren't lost, and the app ignores it.
 
@@ -389,8 +487,8 @@ error text for me to read.
   manual-controls bar (+/−, note, Set to, Undo); it was removed on purpose. The flask itself
   is never dragged.
 - The active tracker is reflected in the URL hash (`#<id>`).
-- The UI copy uses forest wording: trackers are "planted", the progress bar is a "potion", the
-  history is the "Trail log", and "tended" means updated. Keep new copy in that voice.
+- The UI copy uses forest wording: trackers are "planted", the progress bar is a "potion",
+  and "tended" means updated. Keep new copy in that voice.
 
 ## When changing things
 

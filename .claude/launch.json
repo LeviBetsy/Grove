@@ -4,7 +4,7 @@
     {
       "name": "grove-test",
       "runtimeExecutable": "env",
-      "runtimeArgs": ["PORT=4399", "GROVE_DATA_DIR=/private/tmp/claude-501/-Users-levi--claude-spares-spare-TkIH5M/cfa8ea7c-5d92-49db-ad52-d30689306d22/scratchpad/data", "node", "server.js"],
+      "runtimeArgs": ["PORT=4399", "GROVE_DATA_DIR=/private/tmp/claude-501/s/501745448926/scratchpad/data", "node", "server.js"],
       "port": 4399
     }
   ]

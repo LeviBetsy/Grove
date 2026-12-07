@@ -90,9 +90,14 @@ const TOKEN_TYPES = ['terraform', 'recruit', 'design', 'building'];
 // Spending tokens at the campfire (db.grove.spends, append-only): each token buys one hour on a timer.
 const HOUR_MS = 60 * 60 * 1000;
 const MAX_SPEND = 24;
-const MAX_PINS = 40;      // pinned things on one day's Today plan
-const MAX_PIN_LEN = 200;  // also the cap on a hidden key
-const MAX_HIDDEN = 300;   // things cleared off one day's Today board
+const MAX_KEY_LEN = 200;  // a Tree Vault block's key (routine:<id>, journey:<id>, todo:<id>)
+const MAX_VAULT_BLOCKS = 200; // blocks on one week of the Tree Vault
+// The Tree Vault's night, every day: nothing may be booked from 11 PM to 7 AM (same in app.js)
+const VAULT_WAKE = 7;
+const VAULT_SLEEP = 23;
+// Blocks start and end on the quarter hour (same in app.js)
+const VAULT_STEP = 4;
+
 // The 7 generic tokens grown before types existed
 const FIRST_PICKS = ['design', 'design', 'terraform', 'terraform', 'building', 'building', 'recruit'];
 function migrateGrove() {
@@ -319,22 +324,9 @@ async function loadTemplates() {
     });
     const worth = parseWorth(t.worth);
     if (worth.error) throw new Error(`templates.json: "${name}" has a "worth" that isn't a number from 0 to ${MAX_WORTH}`);
-    const bonus = parseBonusBy(t.bonusBy);
-    if (bonus.error) throw new Error(`templates.json: "${name}" has a "bonusBy" that isn't a time like "10:00"`);
-    return { id: String(t.id || slug(name)), name, worth: worth.worth, ...(bonus.bonusBy && { bonusBy: bonus.bonusBy }), tasks }; // an old "minutes" field is ignored
+    return { id: String(t.id || slug(name)), name, worth: worth.worth, tasks }; // old "minutes" and "bonusBy" fields are ignored
   });
 }
-
-// Early bonus: a routine may carry "bonusBy", a local time of day ("HH:MM"). Finishing every task of
-// that day before it adds 30% on top of the routine's Grove share (worked out on the client).
-// Missing, null or "" means no bonus.
-function parseBonusBy(v) {
-  if (v === undefined || v === null || v === '') return { bonusBy: null };
-  const m = /^(\d{1,2}):([0-5]\d)$/.exec(String(v).trim());
-  if (!m || Number(m[1]) > 23) return { error: true };
-  return { bonusBy: `${m[1].padStart(2, '0')}:${m[2]}` };
-}
-const BONUS_ERROR = 'The bonus time should be a time of day like 10:00, or empty for no bonus.';
 
 // How much of the Grove bar a tracker fills when it's full, in percent (300 = three Grove tokens).
 // Missing, null or "" means the default 100.
@@ -378,6 +370,10 @@ function setPicked(quest, picked, date) {
   else last.to = date;
 }
 
+// The Rookery (job applications): db.letters, absent on older files. Each letter a raven carries off is
+// worth LETTER_WORTH% of the Grove. It keeps the worth it was sent with, so changing the rate later
+// doesn't rewrite the past. The Grove total is derived on the client.
+const LETTER_WORTH = 5, MAX_LETTERS = 2000;
 
 // The id a raw templates.json entry is known by (same fallback as loadTemplates).
 const rawTemplateId = (t) => String((t && t.id) || slug(cleanName(t && t.name)));
@@ -399,16 +395,14 @@ function routineFromBody(body) {
   }
   const worth = parseWorth(body.worth);
   if (worth.error) return { error: WORTH_ERROR };
-  const bonus = parseBonusBy(body.bonusBy);
-  if (bonus.error) return { error: BONUS_ERROR };
-  return { name, worth: worth.worth, bonusBy: bonus.bonusBy, tasks };
+  return { name, worth: worth.worth, tasks };
 }
 
-// The routine as written to templates.json: the worth only when it isn't 100, the bonus time only when set
+// The routine as written to templates.json: the worth only when it isn't 100
 const templateFields = (input) => ({
   name: input.name,
   ...(input.worth !== undefined && input.worth !== 100 && { worth: input.worth }),
-  ...(input.bonusBy && { bonusBy: input.bonusBy }), tasks: input.tasks,
+  tasks: input.tasks,
 });
 
 const nameTaken = (list, name, exceptId) =>
@@ -486,7 +480,9 @@ function journeyProgress(p) {
  * @typedef {object} Stage
  * @property {string} id        "s1", "s2", …
  * @property {string} name
- * @property {number} share     % of the journey this stage is worth; all shares add up to 100
+ * @property {'s'|'l'|'xl'} [size]  weight 1 / 3 / 5 (`SIZES`); absent = m (2). Sets `share` when the stages are saved
+ * @property {number} share     % of the journey this stage is worth, from the sizes (`sharesOf`); all shares add up to 100.
+ *                              Journeys saved before sizes keep their typed shares until they're reshaped.
  * @property {number} progress  0–100, one decimal
  * @property {StageTask[]} [tasks]  absent when it has none
  */
@@ -543,8 +539,22 @@ function recordStage(project, stage, from, extra = {}) {
   project.history.push({ at: now(), value: next, delta, note: '', ...extra, stage: stage.id, stageName: stage.name, stageFrom: from, stageTo: stage.progress });
 }
 
+// Shares from sizes: each stage gets its weight ÷ all weights of 100%, to one decimal. Each is rounded down to
+// a tenth, then the tenths left over go to the stages that lost the most (earliest first on a tie), so they
+// always add up to exactly 100. Same as `sharesOf` in app.js.
+function sharesOf(sizes) {
+  const total = sizes.reduce((s, k) => s + SIZES[k], 0);
+  const exact = sizes.map((k) => (SIZES[k] * 1000) / total); // in tenths of a percent
+  const tenths = exact.map(Math.floor);
+  let left = 1000 - tenths.reduce((s, v) => s + v, 0);
+  [...exact.keys()].sort((a, b) => exact[b] - tenths[b] - (exact[a] - tenths[a]) || a - b)
+    .forEach((i) => { if (left > 0) { tenths[i]++; left--; } });
+  return tenths.map((v) => v / 10);
+}
+
 // Check stages sent from the journey editor. Stages whose `id` matches an existing one keep
-// their progress; new ones start at 0. Shares must add up to exactly 100%.
+// their progress; new ones start at 0. Each stage has a size (S / M / L / XL, missing = M, like
+// stage tasks) and its share is worked out from the sizes, so they always add up to 100%.
 // Returns { stages } or { error } with a message for me to read.
 function stagesFromBody(list, existing = []) {
   if (!Array.isArray(list) || !list.length) return { error: 'Add at least one stage.' };
@@ -554,20 +564,17 @@ function stagesFromBody(list, existing = []) {
   const stages = [];
   for (const [i, k] of list.entries()) {
     const name = cleanName(k && k.name);
-    const share = round1(Number(k && k.share));
     if (!name) return { error: `Stage ${i + 1} needs a name.` };
-    if (!Number.isFinite(share) || share <= 0 || share > 100) {
-      return { error: `“${name}” needs a share above 0 and up to 100.` };
-    }
+    if (k.size !== undefined && !Object.hasOwn(SIZES, k.size)) return { error: `“${name}” needs a size: S, M, L or XL.` };
+    const size = sizeOf(k);
     const old = k.id && !used.has(k.id) ? existing.find((s) => s.id === k.id) : null;
     if (old) used.add(old.id);
     stages.push({
-      id: old ? old.id : `s${nextNum++}`, name, share, progress: old ? old.progress : 0,
+      id: old ? old.id : `s${nextNum++}`, name, ...(size !== 'm' && { size }), share: 0, progress: old ? old.progress : 0,
       ...(old && old.tasks && { tasks: old.tasks }), // a kept stage keeps its tasks
     });
   }
-  const total = round1(stages.reduce((s, st) => s + st.share, 0));
-  if (total !== 100) return { error: `Your stages add up to ${total}%. A journey's stages must add up to exactly 100%.` };
+  sharesOf(stages.map(sizeOf)).forEach((share, i) => { stages[i].share = share; });
   return { stages };
 }
 
@@ -663,17 +670,16 @@ async function handleApi(req, res, url) {
         if (i < 0) return GONE;
         if (!input) { list.splice(i, 1); return { ok: true }; }
         if (nameTaken(list, input.name, tid)) return { error: `You already have a routine called “${input.name}”.` };
-        const { name: _n, minutes: _m, worth: _w, bonusBy: _b, tasks: _t, ...extra } = list[i]; // keeps any extra hand-written fields
+        const { name: _n, minutes: _m, worth: _w, bonusBy: _b, tasks: _t, ...extra } = list[i]; // keeps any extra hand-written fields (drops the old early bonus)
         list[i] = { id: tid, ...extra, ...templateFields(input) };
         return { id: tid, ...templateFields(input), worth: input.worth };
       });
       if (result.error) return send(res, result.status || 400, { error: result.error });
-      // a new worth or bonus time also counts for today's day (the app sends its local date), unless it's archived
+      // a new worth also counts for today's day (the app sends its local date), unless it's archived
       const day = input && typeof body.date === 'string' &&
         db.projects.find((p) => p.templateId === tid && p.date === body.date && !p.archived);
-      if (day && (day.worth !== input.worth || (day.bonusBy || null) !== input.bonusBy)) {
+      if (day && day.worth !== input.worth) {
         day.worth = input.worth;
-        if (input.bonusBy) day.bonusBy = input.bonusBy; else delete day.bonusBy;
         await saveDb();
       }
       return send(res, 200, result);
@@ -717,7 +723,6 @@ async function handleApi(req, res, url) {
         tasks: template.tasks.map((k, i) => ({ id: `t${i + 1}`, name: k.name, done: false })),
         archived: false,
         worth: template.worth ?? 100,
-        ...(template.bonusBy && { bonusBy: template.bonusBy }),
         history: [{ at: t, value: 0, delta: 0, note: 'Routine started', kind: 'start' }],
       };
       db.projects.push(project);
@@ -781,46 +786,64 @@ async function handleApi(req, res, url) {
     return send(res, 404, { error: 'Not found' });
   }
 
-  // /api/plan/:date — the Today board for one local day. Pins (db.plans) and things cleared off the
-  // board for that day (db.hidden), both absent on older files. Both are lists of keys pointing at
-  // existing things (todo:<id>, routine:<templateId>, journey:<id>); stale ones are skipped
-  // by the app. A new day starts with nothing hidden. The day planner (db.slots, also absent on older
-  // files) puts things on the day's timeline: { "<key>": [starts] }, each start a half hour from 0 to
-  // 23.5 (9.5 = 9:30) and each block 30 minutes long. Older days hold whole hours, which are read as
-  // the :00 half, or a single number per key, which is read as a one-block list.
-  if (parts[1] === 'plan') {
-    const date = parts[2] ? decodeURIComponent(parts[2]) : '';
-    if (parts.length !== 3 || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return send(res, 400, { error: 'A day (YYYY-MM-DD) is needed for the plan.' });
-    for (const k of ['plans', 'hidden', 'slots']) if (!db[k] || typeof db[k] !== 'object' || Array.isArray(db[k])) db[k] = {};
-    const slotHours = (h) => [...new Set([h].flat())].sort((a, b) => a - b);
-    const hourLists = (map) => Object.fromEntries(Object.entries(map).map(([k, h]) => [k, slotHours(h)]));
-    const day = () => ({ date, pins: db.plans[date] || [], hidden: db.hidden[date] || [], slots: hourLists(db.slots[date] || {}) });
-    if (method === 'GET') return send(res, 200, day());
-    // PUT /api/plan/:date {pins?, hidden?, slots?} — replace that day's pins (in order), hidden list and/or timeline
+  // /api/vault/:week — the Tree Vault: one dated week (Sunday to Saturday, keyed by its Sunday) of
+  // non-negotiable blocks. db.vault is absent on older files. Each block is { id, key, day, start, end }:
+  // key points at a thing (routine:<templateId>, journey:<id>, todo:<id>), day is 0 (Sunday) to 6, start/end
+  // are hours on the quarter hour (VAULT_STEP) within that day, and never in the night: 7 ≤ start < end ≤ 23 (VAULT_WAKE / VAULT_SLEEP).
+  // Optional: over (hours it ran over, drawn red under the block, end + over ≤ 23) and binned: true (neglected:
+  // off the grid, in the bin). Any block can be added, moved, stretched or taken off at any time, past ones too.
+  // There are no reports any more (removed on purpose): old db.vaultDid is left in the file, unread.
+  if (parts[1] === 'vault') {
+    const week = parts[2] ? decodeURIComponent(parts[2]) : '';
+    const sunday = /^\d{4}-\d{2}-\d{2}$/.test(week) ? new Date(`${week}T12:00:00Z`) : null;
+    if (parts.length !== 3) return send(res, 404, { error: 'Not found' });
+    if (!sunday || isNaN(sunday) || sunday.toISOString().slice(0, 10) !== week || sunday.getUTCDay() !== 0) {
+      return send(res, 400, { error: 'A week is named by its Sunday (YYYY-MM-DD).' });
+    }
+    const isMap = (x) => x && typeof x === 'object' && !Array.isArray(x);
+    if (!isMap(db.vault)) db.vault = {};
+    // before: the week before's neglected Saturday blocks, so a Sunday can still look back on yesterday's bin
+    const prev = new Date(sunday.getTime() - 7 * 86400000).toISOString().slice(0, 10);
+    const out = () => ({
+      week,
+      blocks: db.vault[week] || [],
+      before: { week: prev, blocks: (db.vault[prev] || []).filter((b) => b.binned && b.day === 6) },
+    });
+    if (method === 'GET') return send(res, 200, out());
+    // PUT /api/vault/:week {blocks} — replace that week's blocks
     if (method === 'PUT') {
       const body = await readBody(req);
-      const okKey = (k) => typeof k === 'string' && k && k.length <= MAX_PIN_LEN;
-      const keyList = (v) => Array.isArray(v) && v.every(okKey);
-      const slotMap = (v) => v && typeof v === 'object' && !Array.isArray(v)
-        && Object.entries(v).every(([k, h]) => {
-          const hours = [h].flat();
-          return okKey(k) && hours.length > 0 && hours.every((x) => Number.isInteger(x * 2) && x >= 0 && x <= 23.5);
-        });
-      if (body.pins === undefined && body.hidden === undefined && body.slots === undefined) return send(res, 400, { error: 'Send the pins, the hidden list or the timeline to save.' });
-      if (body.pins !== undefined && !keyList(body.pins)) return send(res, 400, { error: 'The plan should be a list of pinned items.' });
-      if (body.hidden !== undefined && !keyList(body.hidden)) return send(res, 400, { error: 'The hidden things should be a list.' });
-      if (body.slots !== undefined && !slotMap(body.slots)) return send(res, 400, { error: 'Each block on the timeline needs to start on the hour or half hour, from 0 to 23.5.' });
-      const pins = body.pins !== undefined ? [...new Set(body.pins)] : null;
-      const hidden = body.hidden !== undefined ? [...new Set(body.hidden)] : null;
-      const slots = body.slots !== undefined ? hourLists(body.slots) : null;
-      if (pins && pins.length > MAX_PINS) return send(res, 400, { error: `A day can hold up to ${MAX_PINS} pinned things. Unpin some first.` });
-      if (hidden && hidden.length > MAX_HIDDEN) return send(res, 400, { error: `Up to ${MAX_HIDDEN} things can be cleared off one day. Bring some back first.` });
-      if (slots && Object.values(slots).flat().length > MAX_PINS) return send(res, 400, { error: `A day's timeline can hold up to ${MAX_PINS} blocks. Take some off first.` });
-      if (pins) { if (pins.length) db.plans[date] = pins; else delete db.plans[date]; }
-      if (hidden) { if (hidden.length) db.hidden[date] = hidden; else delete db.hidden[date]; }
-      if (slots) { if (Object.keys(slots).length) db.slots[date] = { ...slots }; else delete db.slots[date]; }
+      if (!Array.isArray(body.blocks)) return send(res, 400, { error: 'Send the week’s blocks as a list.' });
+      if (body.blocks.length > MAX_VAULT_BLOCKS) return send(res, 400, { error: `A week can hold up to ${MAX_VAULT_BLOCKS} blocks. Take some off first.` });
+      const onStep = (x) => typeof x === 'number' && Number.isInteger(x * VAULT_STEP);
+      const ids = new Set();
+      const blocks = [];
+      for (const b of body.blocks) {
+        if (!b || typeof b !== 'object') return send(res, 400, { error: 'Each block should be an object.' });
+        if (typeof b.id !== 'string' || !b.id || b.id.length > 40 || ids.has(b.id)) return send(res, 400, { error: 'Each block needs its own id.' });
+        if (typeof b.key !== 'string' || !b.key || b.key.length > MAX_KEY_LEN) return send(res, 400, { error: 'Each block needs to point at something.' });
+        if (!Number.isInteger(b.day) || b.day < 0 || b.day > 6) return send(res, 400, { error: 'Each block needs a day from Sunday (0) to Saturday (6).' });
+        if (!onStep(b.start) || !onStep(b.end) || b.start >= b.end) {
+          return send(res, 400, { error: 'A block starts and ends on the hour or a quarter past, half past or quarter to, and ends after it starts.' });
+        }
+        if (b.start < VAULT_WAKE || b.end > VAULT_SLEEP) {
+          return send(res, 400, { error: 'The night is off-limits: blocks have to fit between 7 AM and 11 PM.' });
+        }
+        const over = b.over ?? 0;
+        if (!onStep(over) || over < 0 || b.end + over > VAULT_SLEEP) {
+          return send(res, 400, { error: 'The red stretch runs on quarter hours and has to end by 11 PM.' });
+        }
+        if (b.binned !== undefined && typeof b.binned !== 'boolean') return send(res, 400, { error: 'Binned is yes or no.' });
+        ids.add(b.id);
+        const kept = { id: b.id, key: b.key, day: b.day, start: b.start, end: b.end };
+        if (over > 0) kept.over = over;
+        if (b.binned) kept.binned = true;
+        blocks.push(kept);
+      }
+      // Every block can be changed, whenever (the past used to be locked as planned: removed on purpose)
+      if (blocks.length) db.vault[week] = blocks; else delete db.vault[week];
       await saveDb();
-      return send(res, 200, day());
+      return send(res, 200, out());
     }
     return send(res, 404, { error: 'Not found' });
   }
@@ -952,6 +975,34 @@ async function handleApi(req, res, url) {
         await saveDb();
       }
       return send(res, 200, quests);
+    }
+    return send(res, 404, { error: 'Not found' });
+  }
+
+  // /api/letters — the Rookery: job applications sent. Every write returns the whole list.
+  if (parts[1] === 'letters') {
+    if (!Array.isArray(db.letters)) db.letters = [];
+    const letters = db.letters;
+    if (parts.length === 2 && method === 'GET') return send(res, 200, letters);
+    // POST /api/letters {company, position, note?} — send a letter (logged now)
+    if (parts.length === 2 && method === 'POST') {
+      const body = await readBody(req);
+      const company = cleanName(body.company);
+      const position = cleanName(body.position);
+      if (!company) return send(res, 400, { error: 'Name the keep (company) you’re writing to.' });
+      if (!position) return send(res, 400, { error: 'Which post (position) is the letter for?' });
+      if (letters.length >= MAX_LETTERS) return send(res, 400, { error: `The Rookery holds up to ${MAX_LETTERS} letters.` });
+      letters.push({ id: crypto.randomUUID(), company, position, note: cleanNote(body.note), worth: LETTER_WORTH, sentAt: now() });
+      await saveDb();
+      return send(res, 201, letters);
+    }
+    // DELETE /api/letters/:id — take a letter back (a mistake)
+    if (parts.length === 3 && method === 'DELETE') {
+      const i = letters.findIndex((l) => l.id === decodeURIComponent(parts[2]));
+      if (i < 0) return send(res, 404, { error: 'That letter is gone. Refresh to see your list.' });
+      letters.splice(i, 1);
+      await saveDb();
+      return send(res, 200, letters);
     }
     return send(res, 404, { error: 'Not found' });
   }
@@ -1154,7 +1205,7 @@ async function handleApi(req, res, url) {
     return send(res, 200, project);
   }
 
-  // PUT /api/projects/:id/stages {name?, stages: [{id?, name, share}]} — reshape a journey
+  // PUT /api/projects/:id/stages {name?, stages: [{id?, name, size?}]} — reshape a journey (shares come from the sizes)
   if (parts[3] === 'stages' && parts.length === 4 && method === 'PUT') {
     if (!project.stages) return send(res, 400, { error: 'This tracker has no stages.' });
     const body = await readBody(req);

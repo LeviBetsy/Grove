@@ -38,12 +38,6 @@
       <span class="brand-tokens" id="groveTokenCount"></span>
       <span class="grove-alert" id="groveAlert" hidden aria-label="A token is ready to choose">!</span>
     </button>
-    <!-- Today: the home board, everything open in four lanes plus the day's pinned plan (app.js openToday) -->
-    <button type="button" class="todo-sign today-sign" id="todayBtn" aria-pressed="false" title="Today">
-      <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M15.5 8.5 13.4 13.4 8.5 15.5 10.6 10.6z" fill="currentColor"/></svg>
-      <span class="todo-sign-name">Today</span>
-      <span class="todo-sign-count" id="todayCount"></span>
-    </button>
     <!-- Journeys, Routines, Todos, Quest, Mind Space: one row of menu buttons (app.js renderJourneysMenu / renderRoutinesMenu) -->
     <nav class="menus nav-menus" aria-label="Trackers">
       <div class="menu-wrap">
@@ -70,10 +64,20 @@
         <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M21 3h-5l-7.500 7.500 5 5L21 8z" fill="currentColor"/><path d="M5.500 10.500l8 8M8.500 15.500 4 20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
         Quest
       </button>
+      <!-- The Rookery: job applications, each a letter a raven carries off (app.js openRookery) -->
+      <button type="button" class="btn btn-ghost small menu-btn" id="rookeryBtn" aria-pressed="false" title="The Rookery: letters sent for work">
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M3 6h18v12H3z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M3 6l9 7 9-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="14.5" r="2.6" fill="currentColor"/></svg>
+        Rookery <span class="count" id="rookeryCount"></span>
+      </button>
       <!-- Mind Space: constellations of thoughts, apart from everything else (app.js openMindSpace) -->
       <button type="button" class="btn btn-ghost small menu-btn" id="mindBtn" aria-pressed="false" title="Mind Space: a night sky for your thoughts">
         <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M5 18 10 9l6 5 3-9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><circle cx="5" cy="18" r="2.4" fill="currentColor"/><circle cx="10" cy="9" r="2.4" fill="currentColor"/><circle cx="16" cy="14" r="2.4" fill="currentColor"/><circle cx="19" cy="5" r="2.4" fill="currentColor"/></svg>
         Mind Space
+      </button>
+      <!-- Tree Vault: the week's non-negotiables, inside the owl's old tree (app.js openVault) -->
+      <button type="button" class="btn btn-ghost small menu-btn" id="vaultBtn" aria-pressed="false" title="Tree Vault: your week's non-negotiables">
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="12" cy="7.5" r="5" fill="currentColor"/><circle cx="7.2" cy="11.2" r="4" fill="currentColor"/><circle cx="16.8" cy="11.2" r="4" fill="currentColor"/><path d="M10.4 13h3.2v6.5l2 1.5H8.4l2-1.5z" fill="currentColor"/></svg>
+        Tree Vault
       </button>
     </nav>
     <div class="menus side-menus">
@@ -89,13 +93,12 @@
         <div class="popover" id="archiveMenu" hidden></div>
       </div>
     </div>
-    <button class="btn btn-gold plant-btn" id="plantBtn" aria-pressed="false" title="Plant a new journey or routine">＋ Plant</button>
   </header>
 
   <main>
     <section class="stage" id="stage">
       <!-- Empty state -->
-      <!-- Plant view: shown when nothing is planted yet, or from the ＋ Plant button -->
+      <!-- Plant view: shown when nothing is planted yet, or from New journey in the Journeys menu -->
       <div class="empty" id="empty" hidden>
         <p class="eyebrow" id="plantEyebrow">Welcome, wanderer</p>
         <h1>What are you growing?</h1>
@@ -169,54 +172,6 @@
         </div>
 
         <div class="finish" id="finish"></div>
-
-        <a class="scroll-cue" href="#trail">Trail log ↓</a>
-      </div>
-
-      <!-- Today: the home view. Every open thing in four lanes, acted on right here; ☆ pins a thing into
-           the day's plan strip (db.plans, per local day). Lists are drawn by app.js renderToday. -->
-      <div class="today-view" id="todayView" hidden>
-        <div class="today-board">
-          <div class="today-main">
-          <div class="today-head">
-            <h1>Today</h1>
-            <p class="today-date" id="todayDate"></p>
-            <p class="today-sum" id="todaySum"></p>
-          </div>
-          <!-- a reminder of the picked quests, names only (app.js renderTodayQuest) -->
-          <section class="today-quest" id="todayQuest" aria-label="The quests you're on" hidden></section>
-          <section class="today-plan" aria-label="Today's plan">
-            <ul class="today-plan-list" id="todayPlan"></ul>
-            <p class="today-plan-empty" id="todayPlanEmpty">Pin things with ☆ to plan your day</p>
-          </section>
-          <div class="today-lanes" id="todayLanes">
-            <section class="lane" id="laneRoutines">
-              <h2><span aria-hidden="true">☀</span> Routines <small class="lane-count"></small></h2>
-              <ul class="lane-list"></ul>
-            </section>
-            <section class="lane" id="laneJourneys">
-              <h2><span aria-hidden="true">🧭</span> Journeys <small class="lane-count"></small></h2>
-              <ul class="lane-list"></ul>
-            </section>
-            <section class="lane" id="laneTodos">
-              <h2><span aria-hidden="true">☑</span> Todos <small class="lane-count"></small></h2>
-              <ul class="lane-list"></ul>
-              <form class="lane-add" id="todayTodoForm" autocomplete="off">
-                <input id="todayTodoName" type="text" maxlength="200" placeholder="Something to do…" aria-label="New todo" />
-                <button type="submit" class="btn btn-gold small">Add</button>
-              </form>
-            </section>
-          </div>
-          </div>
-          <!-- The day planner: drag anything from the plan or the lanes onto a half-hour slot (app.js renderDay) -->
-          <aside class="day-plan" aria-label="Day planner">
-            <h2><span aria-hidden="true">🕯</span> The day</h2>
-            <div class="day-scroll" id="dayScroll">
-              <ol class="day-hours" id="dayHours"></ol>
-              <div class="day-now" id="dayNow" hidden></div>
-            </div>
-          </aside>
-        </div>
       </div>
 
       <!-- Todos view: a noticeboard with one list that's always here (app.js openTodos) -->
@@ -257,6 +212,26 @@
               <textarea class="quest-input quest-desc" name="desc" maxlength="1000" rows="2" placeholder="Describe it: why it matters, and what fulfilling it looks like (shows when you hover over it)" aria-label="Description"></textarea>
             </form>
             <ul class="todo-list" id="questList" aria-label="Your other quests"></ul>
+          </div>
+        </div>
+      </div>
+
+      <!-- The Rookery: a raven's roost for job applications. Each letter (company, position, optional note,
+           dated when sent) is worth 5% of the Grove. List: app.js renderRookery -->
+      <div class="todo-view rookery" id="rookeryView" hidden>
+        <div class="todo-board">
+          <div class="todo-paper">
+            <div class="todo-head">
+              <h1><span id="rookeryRaven"></span>The Rookery</h1>
+              <p class="todo-sum" id="rookerySum"></p>
+            </div>
+            <form class="rookery-form" id="rookeryForm" autocomplete="off">
+              <input class="rookery-input" name="company" type="text" maxlength="60" placeholder="The keep (company)…" aria-label="Company" />
+              <input class="rookery-input" name="position" type="text" maxlength="60" placeholder="The post (position)…" aria-label="Position" />
+              <input class="rookery-input rookery-note" name="note" type="text" maxlength="280" placeholder="A note, if you like (referral, where you found it…)" aria-label="Note (optional)" />
+              <button type="submit" class="btn btn-gold small">Send raven</button>
+            </form>
+            <ul class="todo-list rookery-list" id="rookeryList" aria-label="Letters sent"></ul>
           </div>
         </div>
       </div>
@@ -310,16 +285,53 @@
         <footer class="mind-dock" id="mindDock">
           <!-- one per kind: trigger, emotion, thought, counterthought, action, counteraction, need, consequence (drawn from MIND_KINDS in app.js) -->
           <div class="mind-seeds" id="mindSeeds" role="group" aria-label="Shapes"></div>
-          <p class="mind-hint">Drag a shape into the sky · double-click to add or rename · drag a star onto another shape to link them · ⌘Z to undo</p>
+          <p class="mind-hint">Drag a shape into the sky · double-click to add or rename · drag a star onto another shape to link them</p>
           <button type="button" class="btn btn-ghost small" id="mindFit" title="Bring the whole tree into view">Fit</button>
         </footer>
       </div>
-    </section>
 
-    <section class="trail" id="trail" hidden>
-      <div class="panel">
-        <div class="panel-head"><h2>Trail log</h2></div>
-        <ol class="log" id="log"></ol>
+      <!-- Tree Vault: inside the owl's old tree. One dated week (Sunday to Saturday) of non-negotiables:
+           drag things from the ledger onto a day, stretch them by their bottom edge. app.js renderVault. -->
+      <div class="vault-view" id="vaultView" hidden>
+        <header class="vault-head">
+          <svg class="vault-owl" viewBox="0 1 64 57" width="64" height="57" aria-hidden="true">
+            <defs><clipPath id="vaultOwlHole"><ellipse cx="32" cy="30" rx="29" ry="25"/></clipPath></defs>
+            <ellipse cx="32" cy="30" rx="30" ry="26" fill="#1a0f08"/>
+            <!-- the owl sits inside the hollow: clipped to it, so its body ends in the ring's curve -->
+            <g clip-path="url(#vaultOwlHole)">
+              <path d="M18 58c0-18 6-34 14-34s14 16 14 34z" fill="#8a6a45"/>
+              <!-- ears start inside the head, so only their tips show above it -->
+              <path d="M20 28l2-11 6 5zM44 28l-2-11-6 5z" fill="#8a6a45"/>
+              <ellipse cx="32" cy="30" rx="14" ry="11" fill="#a3825a"/>
+              <circle cx="26" cy="29" r="5.5" fill="#f6e7c1"/><circle cx="38" cy="29" r="5.5" fill="#f6e7c1"/>
+              <circle class="vault-owl-eye" cx="26" cy="29" r="2.6" fill="#1a0f08"/><circle class="vault-owl-eye" cx="38" cy="29" r="2.6" fill="#1a0f08"/>
+              <path d="M30 34h4l-2 3.5z" fill="#e0a84a"/>
+              <path d="M24 44q2 2 4 0M30 46q2 2 4 0M36 44q2 2 4 0" fill="none" stroke="#6b4e30" stroke-width="1.4"/>
+            </g>
+            <!-- the ring is drawn last, in front of the owl -->
+            <ellipse cx="32" cy="30" rx="30" ry="26" fill="none" stroke="#6b4426" stroke-width="3"/>
+          </svg>
+          <div class="vault-title">
+            <h1>Tree Vault</h1>          </div>
+          <!-- the picked quests, names only, always in sight (app.js renderVaultQuest) -->
+          <div class="vault-quest" id="vaultQuest" aria-label="The quests you're on" hidden></div>
+          <div class="vault-nav">
+            <button type="button" class="vault-btn" id="vaultThis">This week</button>
+            <button type="button" class="vault-btn vault-arrow" id="vaultPrev" title="The week before" aria-label="The week before">‹</button>
+            <span class="vault-range" id="vaultRange"></span>
+            <button type="button" class="vault-btn vault-arrow" id="vaultNext" title="The week after" aria-label="The week after">›</button>
+          </div>
+        </header>
+        <div class="vault-body">
+          <!-- the ledger: things to drag onto the week (drop a block back here to take it off) -->
+          <aside class="vault-shelf" id="vaultShelf" aria-label="The ledger"></aside>
+          <div class="vault-cal">
+            <div class="vault-days" id="vaultDays"></div>
+            <div class="vault-scroll" id="vaultScroll">
+              <div class="vault-grid" id="vaultGrid"></div>
+            </div>
+          </div>
+        </div>
       </div>
     </section>
   </main>
@@ -348,7 +360,6 @@
         <ol class="te-list" id="sheetRows"></ol>
         <div class="te-actions">
           <button type="button" class="btn btn-ghost small" id="sheetAddRow"></button>
-          <button type="button" class="btn btn-ghost small" id="sheetSplit" hidden>Split evenly</button>
         </div>
       </div>
 
@@ -363,14 +374,6 @@
         <label class="te-clock te-worth">
           <input id="sheetWorth" type="number" min="0" max="1000" step="5" placeholder="100" aria-label="Grove worth in percent" />
           <i>%</i>
-        </label>
-      </div>
-
-      <!-- routines only: finish every task before this time of day for a +30% early bonus -->
-      <div class="field" id="sheetBonusField" hidden>
-        <span>Early bonus <small>· finish every task before this time for +30% (leave empty for none)</small></span>
-        <label class="te-clock te-bonus">
-          <input id="sheetBonus" type="time" step="60" aria-label="Early bonus time" />
         </label>
       </div>
 

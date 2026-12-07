@@ -123,8 +123,9 @@ const api = {
   editQuest: (id, body) => req('PATCH', `/api/quests/${encodeURIComponent(id)}`, body),
   removeQuest: (id) => req('DELETE', `/api/quests/${encodeURIComponent(id)}`),
   pickQuest: (id, picked, date) => req('POST', `/api/quests/${encodeURIComponent(id)}/pick`, { picked, date }),
-  plan: (date) => req('GET', `/api/plan/${date}`),                               // the Today board's pins: { date, pins }
-  setPlan: (date, body) => req('PUT', `/api/plan/${date}`, body),                 // { pins?, hidden?, slots? }
+  letters: () => req('GET', '/api/letters'),                                      // every Rookery call returns the whole list
+  sendLetter: (body) => req('POST', '/api/letters', body),                         // { company, position, note? }
+  removeLetter: (id) => req('DELETE', `/api/letters/${encodeURIComponent(id)}`),
   journal: () => req('GET', '/api/journal'),
   createPage: (title) => req('POST', '/api/journal', { title }),
   updatePage: (id, body) => req('PATCH', `/api/journal/${encodeURIComponent(id)}`, body), // { title?, body? }
@@ -134,6 +135,8 @@ const api = {
   saveTree: (id, body) => req('PUT', `/api/mindspace/${encodeURIComponent(id)}`, body), // { rev, name?, color?, nodes?, links? }
   removeTree: (id) => req('DELETE', `/api/mindspace/${encodeURIComponent(id)}`),
   moveTree: (id, to) => req('POST', `/api/mindspace/${encodeURIComponent(id)}/move`, { to }),
+  vault: (week) => req('GET', `/api/vault/${week}`),                              // the Tree Vault: { week, blocks, before }
+  setVault: (week, blocks) => req('PUT', `/api/vault/${week}`, { blocks }),
 };
 
 // Local calendar day, e.g. "2026-11-15" (routines are one per day)
@@ -642,7 +645,7 @@ function sparks(x, y, n = 14, layer = $('#floatLayer')) {
 // ============================================================
 //  App state + rendering
 // ============================================================
-const state = { projects: [], templates: [], activeId: null, grove: { picks: [], spends: [] }, todos: [], areas: [], quests: [], plan: { date: todayKey(), pins: [], hidden: [], slots: {} } };
+const state = { projects: [], templates: [], activeId: null, grove: { picks: [], spends: [] }, todos: [], areas: [], quests: [], letters: [] };
 const active = () => state.projects.find((p) => p.id === state.activeId) || null;
 const liveProjects = () => state.projects.filter((p) => !p.archived);
 const archivedProjects = () => state.projects.filter((p) => p.archived);
@@ -674,22 +677,21 @@ function renderTabs() {
   const onQuests = pickedQuests();
   $('#questBtn').setAttribute('aria-pressed', String(questOpen));
   $('#questBtn').title = onQuests.length ? `Quest: ${onQuests.map((q) => q.name).join(' · ')}` : 'Quest: pick one or two quests to fulfill';
+  $('#rookeryBtn').setAttribute('aria-pressed', String(rookeryOpen));
+  $('#rookeryCount').textContent = state.letters.length || '';
+  $('#rookeryBtn').title = `The Rookery: ${plural(state.letters.length, 'letter')} sent for work`;
   $('#mindBtn').setAttribute('aria-pressed', String(mindOpen));
-  if (state.plan.date !== todayKey()) loadPlan(); // past midnight: the new day's plan
-  const planned = planItems(), planLeft = planned.filter((i) => !i.done).length;
-  $('#todayCount').textContent = planLeft || '';
-  $('#todayBtn').setAttribute('aria-pressed', String(todayOpen));
-  $('#todayBtn').title = !planned.length ? 'Today: everything open, in one place'
-    : planLeft ? `Today: ${planLeft} of ${planned.length} planned left` : 'Today: everything planned is done';
+  $('#vaultBtn').setAttribute('aria-pressed', String(vaultOpen));
   renderGrove();
-  renderToday();
+  renderVault(); // names and the ledger follow renames, new todos, ...
 }
 
 function setActive(id, { animate = true } = {}) {
-  closeToday();
   closeTodoView();
   closeQuests();
+  closeRookery();
   closeMindSpace();
+  closeVault();
   groveOpen = false;
   $('#project').classList.remove('grove-mode');
   $('#grovePanel').hidden = true;
@@ -699,8 +701,6 @@ function setActive(id, { animate = true } = {}) {
   const p = active();
   $('#empty').hidden = !!p;
   $('#project').hidden = !p;
-  $('#trail').hidden = !p;
-  $('#plantBtn').setAttribute('aria-pressed', String(!p));
   if (p) plantReturnId = null;
   renderTabs();
   if (!p) { renderPlantView(); $('#emptyName').focus(); return; }
@@ -710,7 +710,6 @@ function setActive(id, { animate = true } = {}) {
   if (animate) { flask.shown = 0; flask.facing = 1; }
   flask.setTarget(p.progress, { instant: !animate });
   renderProjectChrome();
-  renderTrail();
 }
 
 // Everything on the project view that depends on the project's kind / state
@@ -741,15 +740,9 @@ function renderTasks(p) {
       <span class="task-pct">+${fmtPct(share)}%</span>
     </button>`).join('');
   const left = p.tasks.filter((t) => !t.done).length;
-  const bonus = bonusState(p);
-  const by = bonus && bonusLabel(p.bonusBy);
-  const bonusTxt = bonus === 'earned' ? ` · ⭐ Done before ${by}: +${fmtPct(bonusPct(p))}% early bonus`
-    : bonus === 'open' ? ` · ⏰ Finish before ${by} for a +30% early bonus`
-    : bonus === 'missed' ? ` · ${by} has passed, no early bonus today`
-    : '';
-  $('#taskHint').textContent = (p.archived ? ''
+  $('#taskHint').textContent = p.archived ? ''
     : left === 0 ? 'Every task is done.'
-    : `Tick tasks off as you do them · ${left} left · each one fills an equal share of the potion`) + bonusTxt;
+    : `Tick tasks off as you do them · ${left} left · each one fills an equal share of the potion`;
 }
 
 // ---------- countdown text (campfire timers) ----------
@@ -821,7 +814,8 @@ function ringFire(sid, key) {
   renderGrove(); // the fire goes out in the Grove view
 }
 
-// Called on every renderTabs(): keep exactly one pending alarm per burning campfire
+// Called on every renderTabs(): keep exactly one pending alarm per burning campfire. (The Tree Vault's
+// time's-up chimes were removed on purpose: the campfire is the only thing that rings.)
 function scheduleAlarms() {
   const want = new Map();
   for (const s of spendsOf()) {
@@ -847,29 +841,6 @@ function renderFinish(p) {
   } else {
     el.innerHTML = '';
   }
-}
-
-function renderTrail() {
-  const p = active();
-  if (!p) return;
-  renderLog(p);
-}
-
-function renderLog(p) {
-  $('#log').innerHTML = [...p.history].reverse().map((h) => {
-    let cls = 'zero', delta = '·';
-    if (h.kind === 'start') delta = '🌱';
-    else if (h.kind === 'timer') delta = '⏱';
-    else if (h.delta > 0) { cls = 'up'; delta = `+${fmtPct(h.delta)}`; }
-    else if (h.delta < 0) { cls = 'down'; delta = `−${fmtPct(-h.delta)}`; }
-    const title = h.kind === 'start' ? esc(h.note || 'Tracker planted')
-      : h.kind === 'timer' ? `<b>${esc(h.note)}</b>`
-      : h.kind === 'reshape' ? `Stages reshaped · now <b>${fmtPct(h.value)}%</b>`
-      : `Reached <b>${fmtPct(h.value)}%</b>` +
-        (h.stage ? ` <span class="leg-tag">${esc(h.stageName)} → ${fmtPct(h.stageTo)}%</span>` : '');
-    const note = h.note && !['start', 'reshape', 'timer'].includes(h.kind) ? ` <span class="n">— ${esc(h.note)}</span>` : '';
-    return `<li><span class="delta ${cls}">${delta}</span><span class="what">${title}${note}</span><time datetime="${h.at}" title="${fullDate(h.at)}">${relTime(h.at)}</time></li>`;
-  }).join('');
 }
 
 // ============================================================
@@ -898,11 +869,10 @@ function applyUpdate(updated) {
   flask.setTarget(updated.progress);
   celebrate(prev, updated.progress, updated.name);
   renderProjectChrome();
-  renderTrail();
 }
 
-// id: the routine day (the open tracker unless the Today board says otherwise)
-function toggleTask(taskId, id = state.activeId) {
+function toggleTask(taskId) {
+  const id = state.activeId;
   const p = state.projects.find((x) => x.id === id);
   if (!p || p.archived || !p.tasks) return;
   const task = p.tasks.find((t) => t.id === taskId);
@@ -930,20 +900,17 @@ async function setArchived(archived) {
     } else {
       renderTabs();
       renderProjectChrome();
-      renderTrail();
       toast(`↺ Restored “${updated.name}”`);
     }
   } catch (e) { toast(e.message); }
 }
 
-// stay: start it from the Today board without leaving it
-async function startRoutine(templateId, { planted = false, stay = false } = {}) {
+async function startRoutine(templateId, { planted = false } = {}) {
   closeMenus();
   try {
     const p = await api.startTemplate(templateId, todayKey());
     const isNew = !state.projects.some((x) => x.id === p.id);
     replaceProject(p);
-    if (stay) { renderTabs(); toast(isNew ? `☀ Started “${p.name}”` : `“${p.name}” is already going`); return; }
     setActive(p.id);
     toast(planted ? `☀ Planted a new routine. “${p.name}” has begun`
       : isNew ? `☀ Started “${p.name}”` : `Opened “${p.name}”`);
@@ -968,31 +935,15 @@ const groveOf = (total) => {
 // a ticked todo adds its whole worth (0–20%); open ones add nothing
 const todoWorth = (t) => (Number.isFinite(t.worth) ? t.worth : TODO_WORTH_DEFAULT);
 const todosWorth = () => state.todos.reduce((s, t) => s + (t.done ? todoWorth(t) : 0), 0);
-// ---- early bonus: a routine day with `bonusBy` ("HH:MM", local) earns 30% more of its progress
-// if every task was done before that time on its own day. Derived from the doneAt times, never stored.
-const BONUS_RATE = 0.3;
-const bonusDeadline = (p) => (p && p.bonusBy && p.date ? new Date(`${p.date}T${p.bonusBy}:00`) : null);
-// when the last task was ticked, or null while any is open (older `completed` days have no times)
-function finishedAt(p) {
-  const tasks = p.tasks || [];
-  if (!tasks.length || tasks.some((t) => !t.done || !t.doneAt)) return null;
-  return tasks.map((t) => t.doneAt).sort().at(-1);
-}
-// null (no bonus time) | 'earned' | 'open' (still time) | 'missed'
-function bonusState(p, at = Date.now()) {
-  const by = bonusDeadline(p);
-  if (!by) return null;
-  const end = finishedAt(p);
-  if (end) return Date.parse(end) < by.getTime() ? 'earned' : 'missed';
-  return at < by.getTime() ? 'open' : 'missed';
-}
-const bonusPct = (p) => (bonusState(p) === 'earned' ? round1(p.progress * BONUS_RATE) : 0);
-const bonusLabel = (hhmm) => { const [h, m] = hhmm.split(':').map(Number); return new Date(2000, 0, 1, h, m).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); };
-// what one tracker gives the Grove: progress (plus any early bonus) × worth
-const groveShare = (p) => ((p.progress + bonusPct(p)) * worthOf(p)) / 100;
+// every letter sent from the Rookery adds the worth it was sent with (5%)
+const LETTER_WORTH = 5; // same as server.js
+const letterWorth = (l) => (Number.isFinite(l.worth) ? l.worth : LETTER_WORTH);
+const lettersWorth = () => state.letters.reduce((s, l) => s + letterWorth(l), 0);
+// what one tracker gives the Grove: progress × worth
+const groveShare = (p) => (p.progress * worthOf(p)) / 100;
 // past Clearing tends add their worth too (see "past Clearing tends")
 const groveTotal = (projects = state.projects) => projects.reduce((s, p) => s + groveShare(p), 0)
-  + todosWorth() + areasWorth();
+  + todosWorth() + areasWorth() + lettersWorth();
 const groveState = () => groveOf(groveTotal());
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 let groveOpen = false;
@@ -1134,26 +1085,24 @@ function renderGrove() {
     flask.setTarget(g.bar);
   }
   renderGrovePanel(g);
-  renderGroveTrail();
 }
 
 function openGrove() {
   closeMenus();
-  if (!groveOpen) groveReturnId = state.activeId || plantReturnId || (todayOpen ? TODAY : null) || (todoOpen ? todoReturnId : null) || (questOpen ? questReturnId : null) || (mindOpen ? mindReturnId : null);
-  closeToday();
+  if (!groveOpen) groveReturnId = state.activeId || plantReturnId || (vaultOpen ? HOME : null) || (todoOpen ? todoReturnId : null) || (questOpen ? questReturnId : null) || (rookeryOpen ? rookeryReturnId : null) || (mindOpen ? mindReturnId : null);
   closeTodoView();
   closeQuests();
+  closeRookery();
   closeMindSpace();
+  closeVault();
   groveOpen = true;
   state.activeId = null;
   plantReturnId = null;
   history.replaceState(null, '', '#grove');
   $('#empty').hidden = true;
   $('#project').hidden = false;
-  $('#trail').hidden = false;
   $('#project').classList.add('grove-mode');
   $('#grovePanel').hidden = false;
-  $('#plantBtn').setAttribute('aria-pressed', 'false');
   $('#pname').textContent = 'Grove';
   document.title = 'Grove';
   flask.layout();
@@ -1164,7 +1113,7 @@ function openGrove() {
 }
 
 function leaveGrove() {
-  if (groveReturnId === TODAY) { openToday(); return; }
+  if (groveReturnId === HOME) { openVault(); return; }
   const back = state.projects.find((p) => p.id === groveReturnId && !p.archived) || liveProjects()[0];
   setActive(back ? back.id : null);
 }
@@ -1178,7 +1127,7 @@ function renderGrovePanel(g) {
   $('#groveSum').innerHTML = !g.tokens
     ? `No Grove tokens yet. Fill the bar to 100% to grow your first one.`
     : purse.inHand
-      ? `<b>${plural(purse.inHand, 'Grove token')}</b> in hand · ${byType}${spent}`
+      ? `<b>${plural(purse.inHand, 'Grove token')}</b> in hand${byType || spent ? ' · ' : ''}${byType}${spent}`
       : `<b>No tokens in hand</b> · ${plural(g.tokens, 'token')} grown${spent}`;
   // the tokens in hand, in the order they grew; spent ones leave the list (the earliest of their type)
   const skip = { ...purse.spent };
@@ -1201,8 +1150,7 @@ let fireTick = null;
 function renderCampfire(purse) {
   const btn = $('#campfireBtn');
   btn.disabled = !purse.spendable;
-  $('#campfireHint').textContent = purse.spendable
-    ? `${plural(purse.spendable, 'token')} to spend · 1 token = 1 hour`
+  $('#campfireHint').textContent = purse.spendable ? `${plural(purse.spendable, 'token')} to spend · 1 token = 1 hour`
     : purse.unchosen ? 'Choose a type for your new token first' : 'Grow a token to light the fire';
   btn.title = purse.spendable ? 'Spend Grove tokens on hours of time' : 'No tokens to spend yet';
 
@@ -1235,7 +1183,7 @@ function renderCampfire(purse) {
       el.querySelector('[data-fire-bar]').style.width = `${clamp(left / (s.count * HOUR_MS), 0, 1) * 100}%`;
       el.classList.toggle('urgent', !s.pausedAt && left > 0 && left < 60000);
     }
-    if (out) renderGrove(); // a fire burned out: drop it and log it on the Trail
+    if (out) renderGrove(); // a fire burned out: drop it
   };
   update();
   if (fires.some((s) => !s.pausedAt)) fireTick = setInterval(update, 1000); // paused clocks don't move
@@ -1377,76 +1325,6 @@ function pickToken(type, slot) {
   });
 }
 
-// Every tracker's history merged in time order. Each entry moves the Grove by delta × worth / 100.
-function groveTimeline() {
-  const events = [];
-  for (const p of state.projects) {
-    const w = worthOf(p);
-    for (const h of p.history || []) if (h.delta) events.push({ at: h.at, p, h, change: (h.delta * w) / 100 });
-    const b = bonusPct(p);
-    if (b) events.push({ at: finishedAt(p), p, bonus: b, change: (b * w) / 100 });
-  }
-  for (const t of state.todos) if (t.done && t.doneAt) events.push({ at: t.doneAt, todo: t, change: todoWorth(t) });
-  for (const a of state.areas) for (const t of a.tends || []) events.push({ at: t.at, area: a, tend: t, change: tendWorth(a, t) });  events.sort((a, b) => a.at.localeCompare(b.at));
-  let total = 0;
-  for (const e of events) { e.before = round1(total); total += e.change; e.after = round1(Math.max(0, total)); }
-  return events;
-}
-
-function renderGroveTrail() {
-  // token picks, campfire spends and their timers running out are merged in as their own lines
-  const events = [
-    ...groveTimeline(),
-    ...state.grove.picks.map((pick, i) => ({ at: pick.at, pick, slot: i })),
-    ...spendsOf().flatMap((s) => [{ at: s.at, spend: s }, ...(fireLeft(s) <= 0 ? [{ at: s.endsAt, burnt: s }] : [])]),
-  ].sort((a, b) => a.at.localeCompare(b.at));
-  const items = [];
-  for (const e of events.slice(-200).reverse()) {
-    const whenTxt = `<time datetime="${e.at}" title="${fullDate(e.at)}">${relTime(e.at)}</time>`;
-    if (e.pick) {
-      items.push(`<li><span class="delta zero">🔒</span><span class="what"><b>Chose ${aType(e.pick.type)} token</b> for token #${e.slot + 1}</span>${whenTxt}</li>`);
-      continue;
-    }
-    if (e.spend) {
-      const n = typeName(e.spend.type);
-      items.push(`<li><span class="delta down">🔥</span><span class="what"><b>Spent ${plural(e.spend.count, `${n} token`)}</b> · a ${e.spend.count}-hour ${n} timer</span>${whenTxt}</li>`);
-      continue;
-    }
-    if (e.burnt) {
-      items.push(`<li><span class="delta zero">⌛</span><span class="what"><b>${typeName(e.burnt.type)} time is up</b> · the ${plural(e.burnt.count, 'hour')} burned down${e.burnt.pausedMs >= 60000 ? ` (banked for ${clockText(e.burnt.pausedMs)})` : ''}</span>${whenTxt}</li>`);
-      continue;
-    }
-    const was = Math.floor(e.before / 100), now = Math.floor(e.after / 100);
-    // one line per token, newest first (the list is reversed)
-    for (let n = now; n > was; n--) {
-      const t = tokenTypeAt(n - 1);
-      items.push(`<li><span class="delta up">${t ? TOKEN_TYPES[t].emoji : '🪙'}</span><span class="what"><b>${aType(t, true)} token sprouted</b> · ${plural(n, 'token')} in all</span>${whenTxt}</li>`);
-    }
-    for (let n = now + 1; n <= was; n++) {
-      items.push(`<li><span class="delta down">🍂</span><span class="what"><b>${aType(tokenTypeAt(n - 1), true)} token withered</b> · ${plural(n - 1, 'token')} in all</span>${whenTxt}</li>`);
-    }
-    const c = round1(e.change);
-    const cls = c > 0 ? 'up' : c < 0 ? 'down' : 'zero';
-    const delta = c > 0 ? `+${fmtPct(c)}` : c < 0 ? `−${fmtPct(-c)}` : '·';
-    let tag, note = '';
-    if (e.todo) tag = `☑ ${esc(e.todo.name)}`;
-    else if (e.tend) {
-      tag = `🌿 Tended ${esc(e.area.name)}`;
-      if (e.tend.note) note = ` <span class="n">— ${esc(e.tend.note)}</span>`;
-    } else if (e.bonus) {
-      const w = worthOf(e.p);
-      tag = `⭐ ${esc(e.p.name)} early bonus +${fmtPct(e.bonus)}%${w !== 100 ? ` × ${fmtPct(w)}%` : ''}`;
-      note = ` <span class="n">— done before ${esc(bonusLabel(e.p.bonusBy))}</span>`;
-    } else {
-      const w = worthOf(e.p);
-      tag = `${esc(e.p.name)} ${e.h.delta > 0 ? '+' : '−'}${fmtPct(Math.abs(e.h.delta))}%${w !== 100 ? ` × ${fmtPct(w)}%` : ''}`;
-      if (e.h.note && !['reshape', 'timer'].includes(e.h.kind)) note = ` <span class="n">— ${esc(e.h.note)}</span>`;
-    }
-    items.push(`<li><span class="delta ${cls}">${delta}</span><span class="what">Grove <b>${fmtPct(e.after % 100 === 0 && e.after > 0 ? 100 : round1(e.after % 100))}%</b> <span class="leg-tag">${tag}</span>${note}</span>${whenTxt}</li>`);
-  }
-  $('#log').innerHTML = items.join('') || `<li><span class="delta zero">🌱</span><span class="what">Nothing has grown yet. Fill a journey or tick a routine.</span><time></time></li>`;
-}
-
 const POTION_GRADIENT = `linear-gradient(90deg, ${STOPS.map(([o, c]) => `${c} ${o * 100}%`).join(', ')})`;
 const legFillStyle = (v) => `width:${v}%;background-image:${POTION_GRADIENT};background-size:${10000 / Math.max(v, 0.01)}% 100%`;
 const stagePick = new Map(); // journey id → selected stage id (this session only)
@@ -1482,8 +1360,6 @@ function moveStage(dir) {
 /** @type {(s: Stage | undefined) => boolean} */
 const stageHasTasks = (s) => !!(s && s.tasks && s.tasks.length);
 const PLUS_SVG = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>';
-const UP_SVG = '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M6 15l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-const DOWN_SVG = '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const X_SVG = '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>';
 let addingTaskFor = null; // "<journey id>/<stage id>" while that stage's "new task" box is open
 let addingSubFor = null;  // "<journey id>/<stage id>/<task id>" while a task's "smaller task" box is open
@@ -1507,12 +1383,8 @@ function renderLegs(p) {
   const editFocused = !!oldEdit && document.activeElement === oldEdit;
   box.classList.toggle('locked', !!p.archived);
   legsRendering = true;
-  // ↑/↓ to reorder; the first stage's ↑ and the last stage's ↓ keep their space but stay hidden
-  const gap = '<span class="stask-icon-gap"></span>';
-  const arrow = (s, by, svg) =>
-    `<button type="button" class="stask-icon" data-move-stage="${by}" title="Move ${esc(s.name)} ${by < 0 ? 'up' : 'down'}" aria-label="Move ${esc(s.name)} ${by < 0 ? 'up' : 'down'}">${svg}</button>`;
-  const last = p.stages.length - 1;
-  box.innerHTML = p.stages.map((s, i) => {
+  // stages reorder by hold-and-drag only (the ↑/↓ arrows were removed on purpose)
+  box.innerHTML = p.stages.map((s) => {
     const n = s.tasks?.length || 0;
     const done = n ? s.tasks.filter((t) => t.done).length : 0;
     const isSel = s.id === sel?.id;
@@ -1521,7 +1393,6 @@ function renderLegs(p) {
                  ${n ? `aria-expanded="${open}" title="${open ? 'Hide' : 'Show'} its tasks"` : ''}>
       <span class="leg-label"><b title="${esc(s.name)}">${esc(s.name)}</b><small>${fmtPct(s.share)}% of the journey${n ? ` · ${done}/${n} tasks <span class="leg-chev">${CHEVRON_SVG}</span>` : ''}</small></span>
       <span class="leg-bar" role="slider" aria-label="${esc(s.name)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${s.progress}"><i style="${legFillStyle(s.progress)}"></i></span>
-      ${p.archived ? '<span></span>' : `<span class="leg-moves">${i > 0 ? arrow(s, -1, UP_SVG) : gap}${i < last ? arrow(s, 1, DOWN_SVG) : gap}</span>`}
       ${p.archived ? '<span></span>' : `<button type="button" class="leg-add" title="Add a task to ${esc(s.name)}" aria-label="Add a task to ${esc(s.name)}">${PLUS_SVG}</button>`}
       <b class="leg-pct">${fmtPct(s.progress)}%</b>
     </div>` + (isSel ? stageTasksHtml(p, s) : '');
@@ -1551,6 +1422,26 @@ function growTaskInput(el) {
 const SIZES = { s: 1, m: 2, l: 3, xl: 5 };
 const sizeOf = (t) => (t && Object.hasOwn(SIZES, t.size) ? t.size : 'm');
 
+// Stages are sized the same way: a journey's stage shares come from their sizes. Same as `sharesOf` in
+// server.js: weight ÷ all weights of 100%, rounded down to a tenth, the leftover tenths going to the stages
+// that lost the most (earliest first on a tie), so they always make exactly 100.
+function sharesOf(sizes) {
+  const total = sizes.reduce((s, k) => s + SIZES[k], 0);
+  const exact = sizes.map((k) => (SIZES[k] * 1000) / total); // in tenths of a percent
+  const tenths = exact.map(Math.floor);
+  let left = 1000 - tenths.reduce((s, v) => s + v, 0);
+  [...exact.keys()].sort((a, b) => exact[b] - tenths[b] - (exact[a] - tenths[a]) || a - b)
+    .forEach((i) => { if (left > 0) { tenths[i]++; left--; } });
+  return tenths.map((v) => v / 10);
+}
+
+// A journey saved before stages had sizes only has typed shares: guess the nearest size for each one
+// (as a weight relative to an even split, where every stage would be M).
+function guessSize(share, count) {
+  const w = (share * count * SIZES.m) / 100;
+  return Object.keys(SIZES).reduce((best, k) => (Math.abs(SIZES[k] - w) < Math.abs(SIZES[best] - w) ? k : best), 'm');
+}
+
 // The selected stage's tasks, one per line under its row. Each task is worth its size's share of the
 // bar; a task with smaller tasks splits its slice between them and ticks itself when they're done.
 function stageTasksHtml(p, s) {
@@ -1562,10 +1453,7 @@ function stageTasksHtml(p, s) {
   const weights = (s.tasks || []).reduce((sum, t) => sum + SIZES[sizeOf(t)], 0);
   const icon = (attr, svg, label, danger) =>
     `<button type="button" class="stask-icon ${danger ? 'danger' : ''}" ${attr} title="${label}" aria-label="${label}">${svg}</button>`;
-  // up/down arrows; the first item's ↑ and the last item's ↓ keep their space but stay hidden
-  const moves = (i, count, name) =>
-    (i > 0 ? icon('data-move="-1"', UP_SVG, `Move ${esc(name)} up`) : '<span class="stask-icon-gap"></span>') +
-    (i < count - 1 ? icon('data-move="1"', DOWN_SVG, `Move ${esc(name)} down`) : '<span class="stask-icon-gap"></span>');
+  // tasks and smaller tasks reorder by hold-and-drag only (the ↑/↓ arrows were removed on purpose)
   const newBox = (forId, ph, label) =>
     `<form class="stask-add"><textarea class="stask-input" data-for="${esc(forId)}" rows="1" placeholder="${ph}" aria-label="${esc(label)}"></textarea></form>`;
   // the ✎ box that replaces a task's (or smaller task's) line while it's being renamed
@@ -1587,13 +1475,13 @@ function stageTasksHtml(p, s) {
     const addingSub = addingSubFor === `${key}/${t.id}` && !ro;
     const open = addingSub || (m > 0 && expandedTasks.has(`${key}/${t.id}`));
     const subs = open ? `<ul class="ssubs">
-      ${(t.subtasks || []).map((u, j) => editingTask === editKey(t.id, u.id) && !ro
+      ${(t.subtasks || []).map((u) => editingTask === editKey(t.id, u.id) && !ro
         ? `<li class="stask-line sub new" data-sub="${esc(u.id)}">${editBox(t.id, u.id, u.name)}</li>`
         : `<li class="stask-line sub ${u.done ? 'done' : ''}" data-sub="${esc(u.id)}">
           <button type="button" class="stask-toggle" aria-pressed="${u.done}" ${ro ? 'disabled' : ''}>
             <span class="check">${CHECK_SVG}</span><span class="stask-name">${esc(u.name)}</span><span class="stask-pct">+${fmtPct(round1(slice / m))}%</span>
           </button>
-          ${ro ? '' : `<span class="stask-actions">${moves(j, m, u.name)}${icon('data-edit', PEN_SVG, `Rename ${esc(u.name)}`)}${icon('data-remove-sub', X_SVG, `Remove ${esc(u.name)}`, true)}</span>`}
+          ${ro ? '' : `<span class="stask-actions">${icon('data-edit', PEN_SVG, `Rename ${esc(u.name)}`)}${icon('data-remove-sub', X_SVG, `Remove ${esc(u.name)}`, true)}</span>`}
         </li>`).join('')}
       ${addingSub ? `<li class="stask-line sub new">${newBox(t.id, 'Smaller task… press Enter', `New smaller task for ${t.name}`)}</li>` : ''}
     </ul>` : '';
@@ -1607,7 +1495,7 @@ function stageTasksHtml(p, s) {
           ${m ? `<span class="stask-count">${subsDone}/${m}</span><span class="stask-chev">${CHEVRON_SVG}</span>` : ''}
         </button>
         ${sizeTag}
-        ${ro ? '' : `<span class="stask-actions">${moves(i, n, t.name)}${icon('data-edit', PEN_SVG, `Rename ${esc(t.name)}`)}${icon('data-add-sub', PLUS_SVG, `Add a smaller task to ${esc(t.name)}`)}${icon('data-remove-task', X_SVG, `Remove ${esc(t.name)}`, true)}</span>`}
+        ${ro ? '' : `<span class="stask-actions">${icon('data-edit', PEN_SVG, `Rename ${esc(t.name)}`)}${icon('data-add-sub', PLUS_SVG, `Add a smaller task to ${esc(t.name)}`)}${icon('data-remove-task', X_SVG, `Remove ${esc(t.name)}`, true)}</span>`}
       </div>`;
     return `<li class="stask" data-task="${esc(t.id)}" style="--c:${colorAt((i + 0.5) / n)}">
       ${line}
@@ -1723,22 +1611,6 @@ function toggleSubtask(sid, tid, uid) {
   const sub = p?.stages?.find((s) => s.id === sid)?.tasks?.find((t) => t.id === tid)?.subtasks?.find((u) => u.id === uid);
   if (!sub) return;
   stageTaskWrite(() => api.toggleSubtask(p.id, sid, tid, uid, !sub.done), sid);
-}
-
-// Move a stage one place up (-1) or down (1); the order is saved, progress doesn't change
-function reorderStage(sid, by) {
-  const p = active();
-  if (!isJourney(p)) return;
-  queue = queue.then(async () => {
-    try { applyUpdate(await api.moveStage(p.id, sid, { by })); } catch (e) { toast(e.message); }
-  });
-}
-
-// Move a task (or a smaller task, when uid is given) one place up (-1) or down (1); the order is saved
-function moveTask(sid, tid, uid, by) {
-  const p = active();
-  if (!p) return;
-  stageTaskWrite(() => (uid ? api.moveSubtask(p.id, sid, tid, uid, { by }) : api.moveStageTask(p.id, sid, tid, { by })), sid);
 }
 
 // ---- Hold to move: press and hold a row (a stage, task or smaller task; a journey or routine in its
@@ -1883,13 +1755,13 @@ function dropItem(key, isIn, id, to, save, render) {
 }
 
 const dropJourney = (id, to) => dropItem('projects', (p) => isJourney(p) && !p.archived, id, to,
-  (move) => api.moveProject(id, move), () => { renderJourneysMenu(); renderToday(); });
+  (move) => api.moveProject(id, move), () => { renderJourneysMenu(); renderVault(); });
 
 const dropRoutine = (id, to) => dropItem('templates', () => true, id, to,
-  async (move) => { state.templates = await api.moveTemplate(id, move); }, () => { renderRoutinesMenu(); renderToday(); });
+  async (move) => { state.templates = await api.moveTemplate(id, move); }, () => { renderRoutinesMenu(); renderVault(); });
 
 const dropTodo = (id, to) => dropItem('todos', (t) => !t.done, id, to,
-  async (move) => { state.todos = await api.moveTodo(id, move); }, () => { renderTodos(); renderToday(); });
+  async (move) => { state.todos = await api.moveTodo(id, move); }, () => { renderTodos(); renderVault(); });
 
 // Drop a dragged stage at place `to`. Optimistic: the list shows the new order first, rolled back on error.
 function dropStage(sid, to) {
@@ -2022,7 +1894,7 @@ function commitStage(value, stageId) {
       // only take the server's copy once every queued write is in, so quick clicks don't flicker back
       if (--pendingStageWrites === 0) {
         replaceProject(updated);
-        if (state.activeId === id) { renderProjectChrome(); renderTrail(); }
+        if (state.activeId === id) renderProjectChrome();
         renderTabs();
       }
     } catch (e) {
@@ -2032,7 +1904,7 @@ function commitStage(value, stageId) {
         const fresh = (await api.list()).find((x) => x.id === id);
         if (fresh) {
           replaceProject(fresh);
-          if (state.activeId === id) { flask.setTarget(fresh.progress); renderProjectChrome(); renderTrail(); }
+          if (state.activeId === id) { flask.setTarget(fresh.progress); renderProjectChrome(); }
           renderTabs();
         }
       } catch { /* the toast already says it failed */ }
@@ -2051,16 +1923,16 @@ const PEN_SVG = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="tr
 const EDITORS = {
   routine: {
     row: 'task', rowsLabel: 'Tasks', rowsHint: 'each one fills an equal share of the potion',
-    namePh: 'e.g. Morning', rowPh: 'e.g. Brush teeth', pct: false, exact: false,
+    namePh: 'e.g. Morning', rowPh: 'e.g. Brush teeth', sized: false,
     newEyebrow: 'New routine', newTitle: 'Plant a daily routine', newSave: 'Plant routine',
     newNote: 'Each day you start it, you get a fresh copy to tick off.',
     editEyebrow: 'Tend a routine', editSave: 'Save routine',
-    editNote: "Task changes apply from the next day you start it. A new Grove worth or bonus time counts for today too.",
+    editNote: "Task changes apply from the next day you start it. A new Grove worth counts for today too.",
     worthWhat: 'Each day you finish it',
   },
   journey: {
-    row: 'stage', rowsLabel: 'Stages', rowsHint: "each one's share of the whole journey",
-    namePh: 'e.g. Thesis', rowPh: 'e.g. Chapter 1 · Introduction', pct: true, pctPh: '25', pctLabel: 'Share of the journey', exact: true,
+    row: 'stage', rowsLabel: 'Stages', rowsHint: 'size each one S, M, L or XL and its share of the journey follows',
+    namePh: 'e.g. Thesis', rowPh: 'e.g. Chapter 1 · Introduction', sized: true,
     newEyebrow: 'New journey', newTitle: 'Plant a journey', newSave: 'Plant journey',
     newNote: "Each stage gets its own bar to fill. Together they fill the journey's potion.",
     editEyebrow: 'Reshape a journey', editSave: 'Save stages',
@@ -2072,12 +1944,18 @@ const sheet = { mode: 'routine', editingId: null, saving: false }; // editingId 
 const sheetCfg = () => EDITORS[sheet.mode];
 const cap = (s) => s[0].toUpperCase() + s.slice(1);
 
-function rowHtml(r = { name: '', percent: '' }) {
+// A stage row's size picker: S / M / L / XL, one lit. Its share of the journey shows beside it (`updateSheetTotal`).
+const sizePickHtml = (size) => `<span class="te-size" role="radiogroup" aria-label="Stage size">${Object.keys(SIZES).map((k) =>
+  `<button type="button" role="radio" data-te-size="${k}" aria-checked="${k === size}" class="${k === size ? 'on' : ''}" title="Size ${k.toUpperCase()}">${k.toUpperCase()}</button>`).join('')}</span>
+  <b class="te-share"></b>`;
+
+function rowHtml(r = { name: '' }) {
   const c = sheetCfg();
-  return `<li class="te-row${c.pct ? '' : ' no-pct'}"${r.id ? ` data-id="${esc(r.id)}"` : ''}>
+  const size = sizeOf(r);
+  return `<li class="te-row${c.sized ? '' : ' no-size'}"${r.id ? ` data-id="${esc(r.id)}"` : ''}${c.sized ? ` data-size="${size}"` : ''}>
     <i class="te-dot"></i>
     <input class="te-name" type="text" maxlength="60" placeholder="${esc(c.rowPh)}" value="${esc(r.name)}" aria-label="${cap(c.row)} name" />
-    ${c.pct ? `<span class="te-pct"><input type="number" min="0.5" max="100" step="0.5" placeholder="${c.pctPh}" value="${esc(r.percent ?? '')}" aria-label="${c.pctLabel}" /><i>%</i></span>` : ''}
+    ${c.sized ? sizePickHtml(size) : ''}
     <button type="button" class="icon-btn te-remove" title="Remove ${c.row}" aria-label="Remove ${c.row}">
       <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
     </button>
@@ -2087,43 +1965,45 @@ function rowHtml(r = { name: '', percent: '' }) {
 function readRows() {
   return [...$('#sheetRows').children].map((row, i) => {
     const name = row.querySelector('.te-name').value.trim().replace(/\s+/g, ' ');
-    const raw = row.querySelector('.te-pct input')?.value.trim() ?? ''; // routines have no percent box
-    return { row, i, id: row.dataset.id, name, raw, percent: raw === '' ? NaN : Number(raw) };
+    return { row, i, id: row.dataset.id, name, size: sizeOf(row.dataset) }; // routine rows have no size (read as m, unused)
   });
 }
 
-const rowsTotal = (rows) =>
-  round1(rows.reduce((s, r) => s + (Number.isFinite(r.percent) && r.percent > 0 ? r.percent : 0), 0));
+// The stages that will be saved: the named rows, or every row while none is named yet (so the shares preview).
+const sharedRows = (rows) => (rows.some((r) => r.name) ? rows.filter((r) => r.name) : rows);
 
-// Live total under the rows (journeys only: anything but exactly 100% blocks saving).
-// Routine tasks are equal shares, so there's no total to show.
+// Journeys: each row's share of the journey, worked out from the sizes, and the journey split into them
+// as one bar under the rows. Routine tasks are equal shares, so there's nothing to show.
 function updateSheetTotal() {
   const c = sheetCfg();
   const rows = readRows();
   rows.forEach((r) => r.row.style.setProperty('--c', colorAt((r.i + 0.5) / rows.length)));
-  $('#sheetTotal').hidden = !c.pct;
-  if (!c.pct) {
-    $('#sheetSave').disabled = false;
-    updateWorthHint();
-    return;
-  }
-  const total = rowsTotal(rows);
-  const over = total > 100;
-  const short = c.exact && total > 0 && total < 100;
-  const box = $('#sheetTotal');
-  box.classList.toggle('over', over);
-  box.classList.toggle('short', short);
-  box.querySelector('.te-meter > i').style.cssText = legFillStyle(Math.min(total, 100));
-  const left = fmtPct(round1(100 - total));
-  const extra = fmtPct(round1(total - 100));
-  $('#sheetSum').textContent = c.exact
-    ? (over ? `Your stages add up to ${fmtPct(total)}%. That's ${extra}% too much: a journey's stages must add up to exactly 100%.`
-      : total === 0 ? 'Give each stage a share of the journey. Together they must make exactly 100%.'
-      : total === 100 ? 'Adds up to exactly 100%.'
-      : `Adds up to ${fmtPct(total)}%. Share out ${left}% more: a journey's stages must add up to exactly 100%.`)
-    : '';
-  $('#sheetSave').disabled = over || (c.exact && total !== 100);
+  $('#sheetTotal').hidden = !c.sized;
+  $('#sheetSave').disabled = false;
   updateWorthHint();
+  if (!c.sized) return;
+  const counted = sharedRows(rows);
+  const shares = sharesOf(counted.map((r) => r.size));
+  rows.forEach((r) => { r.row.querySelector('.te-share').textContent = counted.includes(r) ? '' : '–'; });
+  counted.forEach((r, i) => { r.row.querySelector('.te-share').textContent = `${fmtPct(shares[i])}%`; });
+  $('#sheetTotal .te-meter').innerHTML = counted.map((r, i) =>
+    `<i style="flex:${shares[i]} 0 0;background:${colorAt((r.i + 0.5) / rows.length)}" title="${esc(r.name || cap(c.row))} · ${fmtPct(shares[i])}%"></i>`).join('');
+  $('#sheetSum').textContent = sheet.guessed
+    ? 'This journey was shared out by hand before stages had sizes. Each stage got the nearest size; saving shares the journey out by them.'
+    : 'Bigger stages take a bigger share. Together they always make 100%.';
+}
+
+// Pick a stage row's size, then re-share the journey
+function pickRowSize(btn) {
+  const row = btn.closest('.te-row');
+  row.dataset.size = btn.dataset.teSize;
+  row.querySelectorAll('[data-te-size]').forEach((b) => {
+    const on = b === btn;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-checked', on);
+  });
+  setSheetError('');
+  updateSheetTotal();
 }
 
 function setSheetError(msg) { $('#sheetError').textContent = msg; }
@@ -2155,16 +2035,20 @@ function openSheet(mode, { item = null, name = '' } = {}) {
   $('#sheetName').placeholder = c.namePh;
   $('#sheetRowsLabel').innerHTML = `${c.rowsLabel} <small>· ${esc(c.rowsHint)}</small>`;
   $('#sheetAddRow').textContent = `+ Add ${c.row}`;
-  $('#sheetSplit').hidden = !c.exact;
-  const rows = !item ? [undefined, undefined, undefined]
-    : mode === 'journey' ? item.stages.map((s) => ({ id: s.id, name: s.name, percent: s.share }))
-    : item.tasks;
+  sheet.guessed = false;
+  let rows = !item ? [undefined, undefined, undefined] : mode === 'journey' ? item.stages : item.tasks;
+  if (item && mode === 'journey') {
+    // stages saved before sizes: if their shares don't match their sizes, they were typed by hand, so guess
+    const typed = item.stages.map((s) => s.share);
+    if (sharesOf(item.stages.map(sizeOf)).some((v, i) => Math.abs(v - typed[i]) > 0.15)) { // (rounding may sit elsewhere)
+      sheet.guessed = true;
+      rows = item.stages.map((s) => ({ ...s, size: guessSize(s.share, item.stages.length) }));
+    }
+  }
   $('#sheetRows').innerHTML = rows.map((r) => rowHtml(r)).join('');
   $('#sheetSave').textContent = item ? c.editSave : c.newSave;
   $('#sheetDelete').hidden = !(item && mode === 'routine');
   $('#sheetWorth').value = item ? worthOf(item) : 100;
-  $('#sheetBonusField').hidden = mode !== 'routine';
-  $('#sheetBonus').value = (mode === 'routine' && item?.bonusBy) || '';
   $('#sheetNote').textContent = item ? c.editNote : c.newNote;
   setSheetError('');
   updateSheetTotal();
@@ -2180,36 +2064,16 @@ function addRow(focus = true) {
   if (focus) row.querySelector('.te-name').focus();
 }
 
-// Share 100% evenly across the named rows (or all rows if none are named yet); the last row takes the rounding
-function splitEvenly() {
-  const rows = readRows();
-  const named = rows.filter((r) => r.name);
-  const targets = named.length ? named : rows;
-  const n = targets.length;
-  if (!n) return;
-  const base = Math.floor(1000 / n) / 10;
-  targets.forEach((r, i) => { r.row.querySelector('.te-pct input').value = i === n - 1 ? round1(100 - base * (n - 1)) : base; });
-  setSheetError('');
-  updateSheetTotal();
-}
-
 async function saveSheet() {
   if (sheet.saving) return;
   const c = sheetCfg();
   const name = $('#sheetName').value.trim();
   const rows = readRows();
   rows.forEach((r) => r.row.classList.remove('invalid'));
-  const filled = rows.filter((r) => r.name || r.raw); // blank rows are ignored
-  const bad = (r, msg) => { r.row.classList.add('invalid'); setSheetError(msg); r.row.querySelector(r.name && c.pct ? '.te-pct input' : '.te-name').focus(); };
+  const filled = rows.filter((r) => r.name); // blank rows are ignored
 
   if (!name) { setSheetError(`Give your ${sheet.mode} a name.`); $('#sheetName').focus(); return; }
   if (!filled.length) { setSheetError(`Add at least one ${c.row}.`); $('#sheetRows .te-name')?.focus(); return; }
-  for (const r of filled) {
-    if (!r.name) return bad(r, `${cap(c.row)} ${r.i + 1} needs a name.`);
-    if (c.pct && !(r.percent > 0 && r.percent <= 100)) return bad(r, `“${r.name}” needs a share above 0 and up to 100.`);
-  }
-  const total = rowsTotal(filled);
-  if (c.exact && total !== 100) { setSheetError(`Your stages add up to ${fmtPct(total)}%. Make them exactly 100% before saving.`); return; }
   const worth = readWorth();
   if (Number.isNaN(worth)) {
     setSheetError('Grove worth should be a number from 0 to 1000%.');
@@ -2230,7 +2094,7 @@ async function saveSheet() {
   $('#sheetSave').disabled = true;
   try {
     if (sheet.mode === 'routine') {
-      const body = { name, worth, bonusBy: $('#sheetBonus').value || null, tasks: filled.map((r) => ({ name: r.name })) };
+      const body = { name, worth, tasks: filled.map((r) => ({ name: r.name })) };
       if (sheet.editingId) {
         const t = await api.updateTemplate(sheet.editingId, { ...body, date: todayKey() }); // today's day takes the new worth
         await refreshTemplates();
@@ -2238,7 +2102,7 @@ async function saveSheet() {
         if (today) {
           replaceProject(today);
           renderTabs();
-          if (state.activeId === today.id) { renderProjectChrome(); renderTrail(); }
+          if (state.activeId === today.id) renderProjectChrome();
         }
         $('#sheet').close();
         toast(`🌿 Saved the “${t.name}” routine`);
@@ -2252,13 +2116,13 @@ async function saveSheet() {
       }
     } else if (sheet.editingId) {
       await queue; // let any stage fills land first
-      const updated = await api.reshape(sheet.editingId, { name, worth, stages: filled.map((r) => ({ id: r.id, name: r.name, share: r.percent })) });
+      const updated = await api.reshape(sheet.editingId, { name, worth, stages: filled.map((r) => ({ id: r.id, name: r.name, size: r.size })) });
       $('#sheet').close();
       applyUpdate(updated);
       if (state.activeId === updated.id) { $('#pname').textContent = updated.name; document.title = `${updated.name} · Grove`; }
       toast('🧭 Stages saved');
     } else {
-      const p = await api.create({ name, kind: 'journey', worth, stages: filled.map((r) => ({ name: r.name, share: r.percent })) });
+      const p = await api.create({ name, kind: 'journey', worth, stages: filled.map((r) => ({ name: r.name, size: r.size })) });
       $('#sheet').close();
       $('#emptyName').value = '';
       setPlantKind('journey');
@@ -2286,7 +2150,7 @@ async function deleteRoutine() {
   } catch (e) { setSheetError(e.message); }
 }
 
-// Keyboard flow: Enter moves name → percent → next row (adding one at the end); ⌘/Ctrl+Enter saves
+// Keyboard flow: Enter moves to the next row's name (adding one at the end); ⌘/Ctrl+Enter saves
 function onSheetKeydown(e) {
   if (e.key !== 'Enter' || e.target.tagName !== 'INPUT') return;
   e.preventDefault();
@@ -2296,14 +2160,12 @@ function onSheetKeydown(e) {
   if (t.id === 'sheetWorth') { saveSheet(); return; }
   const row = t.closest('.te-row');
   if (!row) return;
-  const pct = row.querySelector('.te-pct input');
-  if (t.classList.contains('te-name') && pct) { pct.focus(); return; }
   const next = row.nextElementSibling;
   if (next) next.querySelector('.te-name').focus(); else addRow();
 }
 
 // ---------- plant view: pick a journey or routine, then name it ----------
-// Shown when nothing is planted, or from ＋ Plant (then "Back" returns to the tracker you were on).
+// Shown when nothing is planted, or from New journey in the Journeys menu (then "Back" returns to the tracker you were on).
 const PLANT_KINDS = {
   journey: { ph: 'thesis', label: 'New journey name', btn: 'Plant journey…' },
   routine: { ph: 'morning', label: 'New routine name', btn: 'Plant routine…' },
@@ -2322,11 +2184,12 @@ function setPlantKind(kind) {
 
 function openPlantView() {
   closeMenus();
-  if (todayOpen) { plantReturnId = TODAY; setActive(null); return; }
   if (groveOpen) { plantReturnId = groveReturnId; setActive(null); return; }
   if (todoOpen) { plantReturnId = todoReturnId; setActive(null); return; }
   if (questOpen) { plantReturnId = questReturnId; setActive(null); return; }
+  if (rookeryOpen) { plantReturnId = rookeryReturnId; setActive(null); return; }
   if (mindOpen) { plantReturnId = mindReturnId; setActive(null); return; }
+  if (vaultOpen) { plantReturnId = HOME; setActive(null); return; }
   if (!active()) { $('#emptyName').focus(); return; }
   plantReturnId = state.activeId;
   setActive(null);
@@ -2334,13 +2197,13 @@ function openPlantView() {
 
 function renderPlantView() {
   $('#plantEyebrow').textContent = state.projects.length ? 'Plant something new' : 'Welcome, wanderer';
-  const back = plantReturnId === TODAY ? { name: 'Today' } : state.projects.find((p) => p.id === plantReturnId && !p.archived);
+  const back = plantReturnId === HOME ? { name: 'the Tree Vault' } : state.projects.find((p) => p.id === plantReturnId && !p.archived);
   $('#plantBack').hidden = !back;
   if (back) $('#plantBack').textContent = `← Back to ${back.name}`;
 }
 
 function leavePlantView() {
-  if (plantReturnId === TODAY) { openToday(); return; }
+  if (plantReturnId === HOME) { openVault(); return; }
   const back = state.projects.find((p) => p.id === plantReturnId);
   if (back) setActive(back.id);
 }
@@ -2366,10 +2229,11 @@ let todoEditWorth = null;   // the worth picked in that box (saved with the name
 
 function openTodoView() {
   closeMenus();
-  if (!todoOpen) todoReturnId = state.activeId || (todayOpen ? TODAY : null) || (groveOpen ? groveReturnId : null) || (questOpen ? questReturnId : null) || (mindOpen ? mindReturnId : null) || plantReturnId;
-  closeToday();
+  if (!todoOpen) todoReturnId = state.activeId || (vaultOpen ? HOME : null) || (groveOpen ? groveReturnId : null) || (questOpen ? questReturnId : null) || (rookeryOpen ? rookeryReturnId : null) || (mindOpen ? mindReturnId : null) || plantReturnId;
   closeQuests();
+  closeRookery();
   closeMindSpace();
+  closeVault();
   groveOpen = false;
   $('#project').classList.remove('grove-mode');
   $('#grovePanel').hidden = true;
@@ -2379,9 +2243,7 @@ function openTodoView() {
   history.replaceState(null, '', '#todos');
   $('#empty').hidden = true;
   $('#project').hidden = true;
-  $('#trail').hidden = true;
   $('#todoView').hidden = false;
-  $('#plantBtn').setAttribute('aria-pressed', 'false');
   document.title = 'Todos · Grove';
   todoDraftWorth = TODO_WORTH_DEFAULT;
   renderTabs();
@@ -2396,7 +2258,7 @@ function closeTodoView() {
 }
 
 function leaveTodos() {
-  if (todoReturnId === TODAY) { openToday(); return; }
+  if (todoReturnId === HOME) { openVault(); return; }
   const back = state.projects.find((p) => p.id === todoReturnId && !p.archived) || liveProjects()[0];
   setActive(back ? back.id : null);
 }
@@ -2556,10 +2418,11 @@ let questFresh = null;    // id of the quest that was just added or moved, so it
 
 function openQuests() {
   closeMenus();
-  if (!questOpen) questReturnId = state.activeId || (todayOpen ? TODAY : null) || (groveOpen ? groveReturnId : null) || (todoOpen ? todoReturnId : null) || (mindOpen ? mindReturnId : null) || plantReturnId;
-  closeToday();
+  if (!questOpen) questReturnId = state.activeId || (vaultOpen ? HOME : null) || (groveOpen ? groveReturnId : null) || (todoOpen ? todoReturnId : null) || (rookeryOpen ? rookeryReturnId : null) || (mindOpen ? mindReturnId : null) || plantReturnId;
   closeTodoView();
+  closeRookery();
   closeMindSpace();
+  closeVault();
   groveOpen = false;
   $('#project').classList.remove('grove-mode');
   $('#grovePanel').hidden = true;
@@ -2569,15 +2432,13 @@ function openQuests() {
   history.replaceState(null, '', '#quest');
   $('#empty').hidden = true;
   $('#project').hidden = true;
-  $('#trail').hidden = true;
   $('#questView').hidden = false;
-  $('#plantBtn').setAttribute('aria-pressed', 'false');
   document.title = 'Quest · Grove';
   renderTabs();
   renderQuests();
 }
 
-// hide the view without going anywhere (setActive / openToday / ... do the going)
+// hide the view without going anywhere (setActive / openVault / ... do the going)
 function closeQuests() {
   questOpen = false;
   hideQuestTip();
@@ -2585,7 +2446,7 @@ function closeQuests() {
 }
 
 function leaveQuests() {
-  if (questReturnId === TODAY) { openToday(); return; }
+  if (questReturnId === HOME) { openVault(); return; }
   const back = state.projects.find((p) => p.id === questReturnId && !p.archived) || liveProjects()[0];
   setActive(back ? back.id : null);
 }
@@ -2666,7 +2527,7 @@ function questWrite(call, after) {
       toast(e.message);
       try { state.quests = await api.quests(); } catch { /* keep what we have */ }
     }
-    renderTabs(); // the reminder on Today
+    renderTabs(); // the reminder in the Tree Vault
     renderQuests();
   });
 }
@@ -2712,14 +2573,14 @@ function removeQuest(c) {
   questWrite(() => api.removeQuest(c.id), () => toast(`Removed “${c.name}”`));
 }
 
-// The reminder on Today: just the names of the picked quests. Hidden when nothing is picked.
-function renderTodayQuest() {
-  hideQuestTip();
+// The reminder pinned to the Tree Vault's header, so the picked quests stay in sight while planning the week.
+// Just their names; hidden when nothing is picked.
+function renderVaultQuest() {
   const picked = pickedQuests();
-  const el = $('#todayQuest');
+  const el = $('#vaultQuest');
   el.hidden = !picked.length;
-  el.innerHTML = picked.length ? `${swordSvg(26)}<h2>${picked.length === 1 ? 'Quest' : 'Quests'}</h2>${picked.map((c) =>
-    `<button type="button" class="today-quest-name"${c.desc ? ` data-quest-tip="${esc(c.id)}"` : ''}>${esc(c.name)}</button>`).join('')}` : '';
+  el.innerHTML = picked.length ? `${swordSvg(22)}<span class="vault-quest-label">Quests:</span>${picked.map((c) =>
+    `<button type="button" class="vault-quest-name"${c.desc ? ` data-quest-tip="${esc(c.id)}"` : ''}>${esc(c.name)}</button>`).join('')}` : '';
 }
 
 // The description, shown under the hovered name (over it when there's more room there) and kept in the window
@@ -2742,7 +2603,7 @@ function hideQuestTip() { $('#questTip').hidden = true; }
 function wireQuests() {
   const view = $('#questView');
   $('#questBtn').addEventListener('click', () => (questOpen ? leaveQuests() : openQuests()));
-  $('#todayQuest').addEventListener('click', (e) => { if (e.target.closest('.today-quest-name')) openQuests(); });
+  $('#vaultQuest').addEventListener('click', (e) => { if (e.target.closest('.vault-quest-name')) openQuests(); });
   view.addEventListener('click', (e) => {
     const act = e.target.closest('[data-quest-act]')?.dataset.questAct;
     const c = act && state.quests.find((x) => x.id === e.target.closest('[data-quest]')?.dataset.quest);
@@ -2769,7 +2630,7 @@ function wireQuests() {
     e.preventDefault();
     e.stopPropagation();
   });
-  // hover (or tab to) a quest's name, here or on Today, to read its description
+  // hover (or tab to) a quest's name, here or in the Tree Vault, to read its description
   document.addEventListener('pointerover', (e) => {
     const name = e.target.closest?.('[data-quest-tip]');
     if (name) showQuestTip(name); else hideQuestTip();
@@ -2780,386 +2641,977 @@ function wireQuests() {
   window.addEventListener('scroll', hideQuestTip, { passive: true });
 }
 
-// ---------- Today: the home board, everything open in four lanes, plus the day's plan ----------
-// The lanes are built fresh from state on every render, nothing is copied. The plan (db.plans[date],
-// one list per local day) only stores pin keys pointing at things: todo:<id>, area:<id>,
-// routine:<templateId>, journey:<id>. A pin whose thing is gone (a removed todo, an uprooted area) is
-// skipped when drawing, not cleaned up. The ✕ on a lane row clears that thing off the board for the
-// day (db.hidden[date], same keys); the next day starts with nothing hidden.
-const TODAY = 'today';          // a "return to" value meaning: go back to the Today board
-let todayOpen = false;
-let todayReturnId = null;       // the tracker to go back to when Today closes
-let todayClock = null;          // interval moving the timeline's now line
-let todayItems = new Map();     // pin key → item, as last drawn (clicks look rows up here)
-const isPinned = (key) => state.plan.pins.includes(key);
-const isHidden = (key) => (state.plan.hidden || []).includes(key);
-const LANE_KEYS = { routines: 'routine', journeys: 'journey', todos: 'todo' }; // lane → key prefix
+// ---------- The Rookery: job applications (db.letters) ----------
+// A raven's roost high in an old pine. Each application is a sealed letter a raven carries to a keep
+// (company) for a post (position), with an optional note, dated when it's sent. Every letter adds its
+// worth (LETTER_WORTH, 5%) to the Grove (lettersWorth). Add and take back only, on purpose: kept simple.
+let rookeryOpen = false;
+let rookeryReturnId = null; // the tracker to go back to when the Rookery closes
+let letterFresh = null;     // id of the letter just sent, so it can pop in
 
-function openToday() {
+// A pixel raven (13×13): k feathers, d sheen, y eye, o beak, b feet
+const RAVEN_ROWS = [
+  '.............', '........kkk..', '.......kkkkk.', '.......kkykoo', '......kkkkk..', '....kkkkkk...', '..kkkddkkk...',
+  '.kkddkkkkk...', 'kkdkkkkkk....', '.kkkkkkk.....', '...kkkk......', '....b.b......', '...bb.bb.....',
+];
+const ravenSvg = (w) => `<svg class="rookery-raven" viewBox="0 0 13 13" width="${w}" height="${w}" shape-rendering="crispEdges" aria-hidden="true">${
+  pixRects(RAVEN_ROWS, { k: '#1d1b26', d: '#4b4d6e', y: '#f2c94c', o: '#6b6b74', b: '#8b6a3a' })}</svg>`;
+
+function letterDate(iso) {
+  const d = new Date(iso);
+  const opts = { weekday: 'short', month: 'short', day: 'numeric' };
+  if (d.getFullYear() !== new Date().getFullYear()) opts.year = 'numeric';
+  return d.toLocaleDateString([], opts);
+}
+
+function openRookery() {
   closeMenus();
-  if (!todayOpen) todayReturnId = state.activeId || (groveOpen ? groveReturnId : null) || (todoOpen ? todoReturnId : null) || (questOpen ? questReturnId : null) || (mindOpen ? mindReturnId : null) || plantReturnId;
-  if (todayReturnId === TODAY) todayReturnId = null;
+  if (!rookeryOpen) rookeryReturnId = state.activeId || (vaultOpen ? HOME : null) || (groveOpen ? groveReturnId : null) || (todoOpen ? todoReturnId : null) || (questOpen ? questReturnId : null) || (mindOpen ? mindReturnId : null) || plantReturnId;
   closeTodoView();
   closeQuests();
+  closeMindSpace();
+  closeVault();
+  groveOpen = false;
+  $('#project').classList.remove('grove-mode');
+  $('#grovePanel').hidden = true;
+  rookeryOpen = true;
+  state.activeId = null;
+  plantReturnId = null;
+  history.replaceState(null, '', '#rookery');
+  $('#empty').hidden = true;
+  $('#project').hidden = true;
+  $('#rookeryView').hidden = false;
+  document.title = 'Rookery · Grove';
+  renderTabs();
+  renderRookery();
+  $('#rookeryForm [name="company"]').focus();
+}
+
+// hide the view without going anywhere (setActive / openVault / ... do the going)
+function closeRookery() {
+  rookeryOpen = false;
+  $('#rookeryView').hidden = true;
+}
+
+function leaveRookery() {
+  if (rookeryReturnId === HOME) { openVault(); return; }
+  const back = state.projects.find((p) => p.id === rookeryReturnId && !p.archived) || liveProjects()[0];
+  setActive(back ? back.id : null);
+}
+
+function renderRookery() {
+  if (!rookeryOpen) return;
+  const n = state.letters.length;
+  $('#rookeryRaven').innerHTML = ravenSvg(34);
+  $('#rookerySum').innerHTML = n
+    ? `Each letter is worth ${LETTER_WORTH}% of the Grove · <b>${plural(n, 'letter')}</b> sent · <b>${round1(lettersWorth())}%</b> gathered so far`
+    : `No ravens out yet. Each letter you send is worth ${LETTER_WORTH}% of the Grove.`;
+  // newest first
+  $('#rookeryList').innerHTML = state.letters.slice().reverse().map((l) => `<li class="todo letter${l.id === letterFresh ? ' fresh' : ''}" data-letter="${esc(l.id)}">
+      <span class="letter-seal" aria-hidden="true"></span>
+      <span class="letter-body">
+        <span class="letter-to"><b>${esc(l.company)}</b><span class="letter-dash"> — </span>${esc(l.position)}</span>
+        ${l.note ? `<span class="letter-note">${esc(l.note)}</span>` : ''}
+      </span>
+      <time class="letter-date" datetime="${esc(l.sentAt)}" title="${esc(new Date(l.sentAt).toLocaleString())}">${esc(letterDate(l.sentAt))}</time>
+      <span class="todo-worth-tag" title="Its share of the Grove bar">+${round1(letterWorth(l))}%</span>
+      <span class="todo-actions">
+        <button type="button" class="icon-btn todo-act danger" data-letter-act="remove" title="Take back" aria-label="Take back the letter to ${esc(l.company)}">${X_SVG}</button>
+      </span>
+    </li>`).join('')
+    || '<li class="todo-empty">The roost is quiet. Write your first letter above.</li>';
+  letterFresh = null;
+}
+
+function letterWrite(call, after) {
+  queue = queue.then(async () => {
+    try {
+      state.letters = await call();
+      after?.();
+    } catch (e) {
+      toast(e.message);
+      try { state.letters = await api.letters(); } catch { /* keep what we have */ }
+    }
+    renderTabs(); // the Grove and the count
+    renderRookery();
+  });
+}
+
+function sendLetter(form) {
+  const field = (k) => form.querySelector(`[name="${k}"]`);
+  const body = { company: field('company').value.trim(), position: field('position').value.trim(), note: field('note').value.trim() };
+  if (!body.company) { field('company').focus(); return; }
+  if (!body.position) { field('position').focus(); return; }
+  form.reset();
+  field('company').focus();
+  letterWrite(() => api.sendLetter(body), () => {
+    letterFresh = state.letters[state.letters.length - 1]?.id;
+    toast(`🪶 A raven flies to ${body.company}. +${LETTER_WORTH}% to the Grove.`);
+  });
+}
+
+function removeLetter(l) {
+  if (!confirm(`Take back the letter to ${l.company} (${l.position})? Its ${round1(letterWorth(l))}% leaves the Grove.`)) return;
+  letterWrite(() => api.removeLetter(l.id), () => toast(`Took back the letter to ${l.company}`));
+}
+
+function wireRookery() {
+  const view = $('#rookeryView');
+  $('#rookeryBtn').addEventListener('click', () => (rookeryOpen ? leaveRookery() : openRookery()));
+  view.addEventListener('submit', (e) => { e.preventDefault(); sendLetter(e.target); });
+  view.addEventListener('click', (e) => {
+    if (e.target.closest('[data-letter-act]')?.dataset.letterAct !== 'remove') return;
+    const l = state.letters.find((x) => x.id === e.target.closest('[data-letter]')?.dataset.letter);
+    if (l) removeLetter(l);
+  });
+  // Escape steps out of a box first; a second Escape leaves the view
+  view.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || !e.target.matches('.rookery-input')) return;
+    e.target.blur();
+    e.preventDefault();
+    e.stopPropagation();
+  });
+}
+
+// ---------- Things: what the Tree Vault books, by key ----------
+// A key is routine:<templateId>, journey:<id> or todo:<id>. A thing is { key, lane, icon, label }, label
+// already escaped. thingOf gives null when the thing is gone (blocks pointing at it are skipped, not cleaned up).
+const HOME = 'home'; // a "return to" value meaning: go back to the Tree Vault (the start view is the Grove)
+const routineThing = (t) => ({ key: `routine:${t.id}`, lane: 'routines', icon: '☀', label: esc(t.name) });
+const journeyThing = (p) => ({ key: `journey:${p.id}`, lane: 'journeys', icon: '🧭', label: esc(p.name) });
+const todoThing = (t) => ({ key: `todo:${t.id}`, lane: 'todos', icon: '☑', label: esc(t.name) });
+
+function thingOf(key) {
+  const at = key.indexOf(':');
+  const kind = key.slice(0, at), rest = key.slice(at + 1);
+  if (kind === 'todo') { const t = state.todos.find((x) => x.id === rest); return t ? todoThing(t) : null; }
+  if (kind === 'routine') { const t = state.templates.find((x) => x.id === rest); return t ? routineThing(t) : null; }
+  if (kind === 'journey') { const p = state.projects.find((x) => x.id === rest && isJourney(x) && !x.archived); return p ? journeyThing(p) : null; }
+  return null; // gone, or an older kind of key
+}
+
+// ---------- Tree Vault: the week's non-negotiables, inside the owl's old tree ----------
+// One dated week at a time, Sunday to Saturday, keyed by its Sunday (db.vault[week] on the server).
+// A block is { id, key, day, start, end, over?, binned? }: key points at a thing (routine: / journey: / todo:, see
+// thingOf), day is 0 (Sunday) to 6, start/end are hours on the quarter hour within that day. over (hours) is how
+// far it ran over, drawn red under it and set by its red handle; binned: true puts it in the Neglected bin, off
+// the grid. It's only a scheduler: no reports, no ripple, no chimes (all removed on purpose), and nothing moves
+// on its own. Every block can be moved, stretched or taken off whenever, past ones too. Blocks whose thing is
+// gone are skipped, not cleaned up.
+const VAULT_HOUR_H = 96;  // px per hour in the week grid: matches --vault-hour in style.css
+const VAULT_STEP = 4;     // blocks snap to quarter hours (1 / VAULT_STEP of an hour; same in server.js)
+const vaultSnap = (h, round = Math.round) => round(h * VAULT_STEP) / VAULT_STEP;
+// blocks shorter than this many hours lay out on one line (name and time side by side)
+const VAULT_SHORT = 0.5;
+// meals get their own colour on the week (.meal in style.css), apart from the other routines
+const VAULT_MEALS = new Set(['routine:lunch', 'routine:dinner']);
+const vaultTint = (key) => (VAULT_MEALS.has(key) ? ' meal' : '');
+const VAULT_MAX = 200;    // blocks in one week, as the server allows
+const VAULT_DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+// The night, every day: 11 PM to 7 AM can't be booked or stretched into (same in server.js)
+const VAULT_WAKE = 7;
+const VAULT_SLEEP = 23;
+// keep a block inside the waking hours (older ones may reach into the night): null if nothing's left
+const vaultAwake = (b) => {
+  const start = Math.max(VAULT_WAKE, b.start), end = Math.min(VAULT_SLEEP, b.end);
+  if (start >= end) return null;
+  const out = { ...b, start, end };
+  const over = Math.min(b.over || 0, VAULT_SLEEP - end); // the red overrun ends by 11 PM too
+  if (over > 0) out.over = over; else delete out.over;
+  return out;
+};
+const VAULT_REST_MIN = 15; // gaps this long between blocks are drawn as rest
+// the red overrun a block hangs under it (0 if none), and where it really ends with it
+const overOf = (b) => b.over || 0;
+const vaultTail = (b) => b.end + overOf(b);
+let vaultOpen = false;
+let vaultReturnId = null; // the tracker to go back to when the Tree Vault closes
+let vaultClock = null;    // interval moving the now line
+const vault = {
+  week: null,      // the Sunday (YYYY-MM-DD) in view
+  focus: null,     // the day (0–6) shown on its own (its date was clicked), or null for the whole week
+  blocks: [],      // that week's blocks (binned ones too)
+  before: null,    // { week, blocks }: the week before's binned Saturday blocks (yesterday's bin on a Sunday)
+  today: null,     // the date it was last drawn on (a new day redraws it)
+  drag: null,      // { kind: 'new' | 'move' | 'unbin' | 'resize', ... } while dragging: nothing redraws
+  scrolled: false, // scrolled to the morning since the vault opened?
+};
+
+const keyDate = (key) => { const [y, m, d] = key.split('-').map(Number); return new Date(y, m - 1, d); };
+const plusDays = (key, n) => { const d = keyDate(key); d.setDate(d.getDate() + n); return todayKey(d); };
+// the Sunday starting the week a day is in
+const weekOf = (d = new Date()) => todayKey(new Date(d.getFullYear(), d.getMonth(), d.getDate() - d.getDay()));
+const vaultId = () => `v${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+// an hour on the quarter hour as a clock time: 9 → 9 AM, 9.25 → 9:15 AM
+const hourLabel = (h) => new Date(2000, 0, 1, Math.floor(h), (h % 1) * 60)
+  .toLocaleTimeString([], h % 1 ? { hour: 'numeric', minute: '2-digit' } : { hour: 'numeric' });
+const vaultSpan = (b) => `${hourLabel(b.start)} – ${hourLabel(b.end % 24)}`;
+// minutes from midnight → "12:42 PM"
+const vaultClockLabel = (m) => new Date(2000, 0, 1, 0, m).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+// "30 min" / "1 h 15 min" for a red overrun in hours
+const vaultOverLabel = (h) => { const m = Math.round(h * 60); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`; };
+
+// Rest: the gaps of VAULT_REST_MIN minutes or more between a day's blocks (their red overrun included), in the
+// waking hours. Derived, never stored. [{ from, to }] in minutes.
+function vaultRest(day, blocks) {
+  const taken = blocks.map((b) => [b.start * 60, vaultTail(b) * 60]).sort((a, b) => a[0] - b[0]);
+  const out = [];
+  let at = VAULT_WAKE * 60;
+  for (const [s, e] of [...taken, [VAULT_SLEEP * 60, VAULT_SLEEP * 60]]) {
+    if (s - at >= VAULT_REST_MIN) out.push({ from: at, to: s });
+    at = Math.max(at, e);
+  }
+  return out;
+}
+
+// ---- the intros (the Tree Vault's and the Mind Space's) play once per tab: "once" is kept in sessionStorage,
+// which each tab has its own of and a reload keeps
+const introsSeen = new Set(); // fallback when sessionStorage can't be used
+function takeIntro(key) {
+  if (introsSeen.has(key)) return false;
+  introsSeen.add(key);
+  try {
+    if (sessionStorage.getItem(key)) return false;
+    sessionStorage.setItem(key, '1');
+  } catch {}
+  return !calmMotion();
+}
+
+// a still copy of the forest backdrop for an intro: dry, no ids, no parallax, at the sky of time `at` (or as it is now)
+function forestCopy(at) {
+  const forest = document.querySelector('.forest').cloneNode(true);
+  forest.classList.remove('raining');
+  forest.querySelector('.rain')?.remove();
+  forest.querySelectorAll('[id]').forEach((n) => n.removeAttribute('id'));
+  forest.querySelectorAll('.trees').forEach((t) => { t.style.transform = ''; });
+  if (at !== undefined) for (const [k, v] of Object.entries(skyAt(at))) forest.style.setProperty(k, v);
+  return forest;
+}
+
+// ---- the Tree Vault's intro: the first time it opens in a tab, the forest with a huge tree in the middle (its top
+// lost above, only branches and leaves showing) and a round door at its foot signed "Tree Vault". Three knocks, the
+// door swings in on the dark, and the view goes through it into the vault.
+const VAULT_INTRO = 'grove.vault.intro';
+const VI_W = 1200, VI_H = 900;          // the tree's drawing, scaled to the view's height
+const VI_DOOR = { x: 600, y: 735, r: 100 }; // the doorway in it
+// a clump of leaves: overlapping circles, dark ones first, lit ones on top
+function viLeaves(cx, cy, r, seed) {
+  const rnd = mulberry32(seed);
+  const greens = ['#14361f', '#1d4a2a', '#2a6238', '#3b7d45'];
+  let out = '';
+  greens.forEach((g, i) => {
+    const n = 7 - i;
+    for (let j = 0; j < n; j++) {
+      const a = rnd() * Math.PI * 2, d = rnd() * r * (0.75 - i * 0.12);
+      out += `<circle cx="${(cx + Math.cos(a) * d).toFixed(1)}" cy="${(cy + Math.sin(a) * d * 0.7 - i * r * 0.06).toFixed(1)}" r="${(r * (0.42 - i * 0.06) * (0.7 + rnd() * 0.5)).toFixed(1)}" fill="${g}"/>`;
+    }
+  });
+  return out;
+}
+function vaultTreeSvg() {
+  const { x, y, r } = VI_DOOR;
+  const clumps = [[110, 250, 95], [225, 290, 55], [40, 90, 120], [185, 120, 70], [1150, 150, 120], [1010, 190, 75],
+    [955, 420, 58], [300, 20, 140], [520, -10, 170], [720, 0, 160], [905, 40, 130]];
+  return `<svg class="vi-svg" viewBox="0 0 ${VI_W} ${VI_H}" width="${VI_W}" height="${VI_H}">
+  <defs>
+    <linearGradient id="viBark" x1="0" x2="1">
+      <stop offset="0" stop-color="#1e1108"/><stop offset="0.22" stop-color="#4b301a"/><stop offset="0.5" stop-color="#674427"/>
+      <stop offset="0.78" stop-color="#462c17"/><stop offset="1" stop-color="#1b0f07"/>
+    </linearGradient>
+    <radialGradient id="viLamp"><stop offset="0" stop-color="#ffd98a" stop-opacity="0.55"/><stop offset="1" stop-color="#ffd98a" stop-opacity="0"/></radialGradient>
+  </defs>
+  <ellipse cx="600" cy="896" rx="520" ry="26" fill="#050d0b" opacity="0.7"/>
+  <g fill="#3a2414">
+    <path d="M440,330 C340,300 220,280 110,250 C220,300 340,360 442,395 Z"/>
+    <path d="M446,150 C330,130 180,110 40,90 C180,140 330,190 446,215 Z"/>
+    <path d="M757,230 C870,210 1010,180 1150,150 C1010,210 870,270 758,295 Z"/>
+    <path d="M765,470 C840,455 900,440 955,420 C900,460 840,490 766,512 Z"/>
+  </g>
+  <g stroke="#3a2414" stroke-width="7" stroke-linecap="round" fill="none">
+    <path d="M260,290 C240,260 225,230 215,200"/><path d="M300,170 C280,140 250,120 215,110"/>
+    <path d="M960,200 C990,170 1010,150 1040,140"/><path d="M880,250 C900,280 930,300 980,300"/>
+  </g>
+  ${clumps.map(([cx, cy, cr], i) => viLeaves(cx, cy, cr, 101 + i * 7)).join('')}
+  <path fill="url(#viBark)" d="M150,900 C290,895 380,850 410,760 C430,660 432,520 440,360 C446,220 448,80 452,-80 L748,-80 C752,80 754,220 760,360 C768,520 770,660 790,760 C820,850 910,895 1050,900 Z"/>
+  <g fill="none" stroke-linecap="round">
+    <g stroke="rgba(0,0,0,0.28)" stroke-width="5">
+      <path d="M482,-80 C470,200 492,400 470,620"/><path d="M532,-80 C542,150 520,350 536,560"/><path d="M578,-80 C570,120 586,300 574,500"/>
+      <path d="M664,-80 C676,160 656,380 670,590"/><path d="M718,-80 C730,200 714,400 736,640"/>
+      <path d="M420,790 C370,860 300,885 220,896"/><path d="M780,790 C830,860 900,885 980,896"/>
+      <path d="M470,850 C450,872 420,886 380,896"/><path d="M730,850 C750,872 780,886 820,896"/>
+    </g>
+    <g stroke="rgba(255,220,170,0.08)" stroke-width="3">
+      <path d="M505,-80 C496,180 512,380 498,580"/><path d="M628,-80 C636,180 620,380 632,560"/><path d="M692,-80 C700,150 688,340 700,520"/>
+    </g>
+  </g>
+  <ellipse cx="652" cy="330" rx="16" ry="24" fill="#1e1108"/><ellipse cx="652" cy="330" rx="8" ry="13" fill="#3a2414"/>
+  <ellipse cx="520" cy="470" rx="10" ry="15" fill="#1e1108"/>
+  ${viLeaves(470, 120, 60, 211)}${viLeaves(745, 210, 50, 223)}
+  <circle cx="${x}" cy="${y}" r="${r + 22}" fill="#26160a"/>
+  <circle cx="${x}" cy="${y}" r="${r + 13}" fill="none" stroke="#7b5230" stroke-width="10"/>
+  <circle cx="${x}" cy="${y}" r="${r + 5}" fill="none" stroke="#b48450" stroke-width="3" opacity="0.7"/>
+  <rect x="${x - 95}" y="${y + r + 8}" width="190" height="14" rx="7" fill="#57514a"/>
+  <rect x="${x - 95}" y="${y + r + 8}" width="190" height="4" rx="2" fill="#7c766c"/>
+  <g class="vi-lamp">
+    <path d="M790,600 l26,0 l0,18" fill="none" stroke="#2a1a0e" stroke-width="5" stroke-linecap="round"/>
+    <circle cx="816" cy="650" r="70" fill="url(#viLamp)"/>
+    <rect x="804" y="618" width="24" height="6" rx="2" fill="#2a1a0e"/>
+    <rect x="806" y="624" width="20" height="30" rx="3" fill="#ffcf7a"/>
+    <path d="M806,632 h20 M816,624 v30" stroke="#2a1a0e" stroke-width="2"/>
+    <rect x="803" y="654" width="26" height="6" rx="2" fill="#2a1a0e"/>
+  </g>
+</svg>`;
+}
+
+let vaultIntro = null; // { el, anims, stop } while it plays
+
+function playVaultIntro() {
+  const view = $('#vaultView'), W = view.clientWidth, H = view.clientHeight;
+  const k = H / VI_H; // the tree is drawn to the view's height
+  const { x, y, r } = VI_DOOR;
+  const el = document.createElement('div');
+  el.className = 'vault-intro';
+  el.setAttribute('aria-hidden', 'true');
+  // everything that grows on the way in sits in .vi-scene; the forest copy is held still (no twinkle, mist or
+  // fireflies), since anything moving in there would be repainted, magnified, on every frame of the zoom
+  const scene = document.createElement('div');
+  scene.className = 'vi-scene';
+  const forest = forestCopy();
+  forest.querySelector('.fireflies')?.remove();
+  scene.append(forest);
+  el.append(scene);
+  const leaves = [[380, 160], [760, 230], [250, 270], [900, 190]];
+  scene.insertAdjacentHTML('beforeend', `<div class="vi-tree" style="--k:${k}"><div class="vi-shake">
+    ${vaultTreeSvg()}
+    <div class="vi-doorway" style="left:${x - r}px;top:${y - r}px;width:${2 * r}px;height:${2 * r}px">
+      <div class="vi-dark"></div>
+      <div class="vi-door">
+        <div class="vi-sign">Tree Vault</div>
+        <div class="vi-knocker"><i></i></div>
+        <div class="vi-door-shade"></div>
+      </div>
+    </div>
+    ${[0, 1, 2].map(() => `<i class="vi-knock" style="left:${x}px;top:${y + 56}px"></i>`).join('')}
+    ${leaves.map(([lx, ly]) => `<i class="vi-leaf" style="left:${lx}px;top:${ly}px"></i>`).join('')}
+  </div></div>`);
+
+  // Going in. The scene only grows to SCENE_GROW around the doorway (more would mean repainting a huge picture),
+  // and the dark beyond the door is .vi-iris: a plain disc drawn at full size over the doorway, scaled down to
+  // the doorway's size and grown with the scene, then on past it until it covers the farthest corner.
+  const SCENE_GROW = 3;
+  const dx = W / 2, dy = H - (VI_H - y) * k; // the door's middle on screen
+  const R = r * k; // and its radius
+  const reach = Math.hypot(Math.max(dx, W - dx), Math.max(dy, H - dy)) * 1.06;
+  scene.style.transformOrigin = `${dx}px ${dy}px`;
+  const iris = document.createElement('div');
+  iris.className = 'vi-iris';
+  Object.assign(iris.style, { left: `${dx - reach}px`, top: `${dy - reach}px`, width: `${2 * reach}px`, height: `${2 * reach}px` });
+  el.append(iris);
+  view.append(el);
+  // one curve for both, sampled into keyframes so the disc keeps to the doorway until the scene stops growing
+  const STEPS = 16, HOLD = 0.6; // the disc leaves the doorway behind after HOLD of the way
+  const sceneAt = (t) => 1 + (SCENE_GROW - 1) * Math.min(1, t / HOLD) ** 2.2;
+  const irisAt = (t) => (t <= HOLD ? sceneAt(t) * R : SCENE_GROW * R + (reach - SCENE_GROW * R) * ((t - HOLD) / (1 - HOLD)) ** 1.6) / reach;
+  const frames = (fn) => Array.from({ length: STEPS + 1 }, (_, i) => fn(i / STEPS));
+
+  const KNOCKS = [900, 1280, 1660], OPEN = 2350, ENTER = 3550, ENTER_MS = 1300;
+  const door = el.querySelector('.vi-door'), knocker = el.querySelector('.vi-knocker');
+  const anims = [
+    // a breath of a camera settling on the tree
+    el.querySelector('.vi-shake').animate([{ transform: 'scale(1.035)' }, { transform: 'none' }],
+      { duration: 1400, easing: 'cubic-bezier(0.2, 0.6, 0.2, 1)', fill: 'both' }),
+    // knock, knock, knock: the knocker lifts and falls, the door jolts, a ring of sound
+    ...KNOCKS.flatMap((at, i) => [
+      knocker.animate([
+        { transform: 'none' }, { transform: 'rotateX(55deg)', offset: 0.45 }, { transform: 'none', offset: 0.7 }, { transform: 'rotateX(-8deg)', offset: 0.85 }, { transform: 'none' },
+      ], { delay: at - 170, duration: 300, easing: 'ease-in' }),
+      el.querySelector('.vi-doorway').animate([{ transform: 'none' }, { transform: 'scale(0.985) translateY(1px)', offset: 0.3 }, { transform: 'none' }],
+        { delay: at, duration: 160, easing: 'ease-out' }),
+      el.querySelectorAll('.vi-knock')[i].animate([{ transform: 'translate(-50%, -50%) scale(0.3)', opacity: 0.9 }, { transform: 'translate(-50%, -50%) scale(3.2)', opacity: 0 }],
+        { delay: at, duration: 700, easing: 'cubic-bezier(0.2, 0.7, 0.3, 1)', fill: 'both' }),
+    ]),
+    // the knocks shake a few leaves loose
+    ...[...el.querySelectorAll('.vi-leaf')].map((leaf, i) => leaf.animate([
+      { transform: 'none', opacity: 0 },
+      { transform: `translate(${i % 2 ? 26 : -26}px, 140px) rotate(${i % 2 ? 120 : -120}deg)`, opacity: 1, offset: 0.2 },
+      { transform: `translate(${i % 2 ? -18 : 18}px, 420px) rotate(${i % 2 ? 220 : -220}deg)`, opacity: 1, offset: 0.6 },
+      { transform: `translate(${i % 2 ? 30 : -30}px, 640px) rotate(${i % 2 ? 330 : -330}deg)`, opacity: 0 },
+    ], { delay: KNOCKS[2] + 80 + i * 210, duration: 2600, easing: 'linear', fill: 'both' })),
+    // the door gives a little, then swings in on the dark
+    door.animate([
+      { transform: 'none' },
+      { transform: 'rotateY(9deg)', offset: 0.22 },
+      { transform: 'rotateY(7deg)', offset: 0.34 },
+      { transform: 'rotateY(80deg)' },
+    ], { delay: OPEN, duration: 1150, easing: 'ease-in-out', fill: 'forwards' }),
+    // turning away from the light, it darkens (a shade's opacity, not a filter, so it stays cheap)
+    el.querySelector('.vi-door-shade').animate([{ opacity: 0 }, { opacity: 0.08, offset: 0.3 }, { opacity: 0.7 }],
+      { delay: OPEN, duration: 1150, easing: 'ease-in-out', fill: 'forwards' }),
+    // in we go: the scene grows around the doorway and its dark spreads until it fills the view, then lifts on the vault
+    scene.animate(frames((t) => ({ transform: `scale(${sceneAt(t).toFixed(4)})` })),
+      { delay: ENTER, duration: ENTER_MS, easing: 'linear', fill: 'both' }),
+    iris.animate(frames((t) => ({ transform: `scale(${irisAt(t).toFixed(5)})`, opacity: Math.min(1, t / 0.2) })),
+      { delay: ENTER, duration: ENTER_MS, easing: 'linear', fill: 'both' }),
+    el.animate([{ opacity: 1 }, { opacity: 0 }], { delay: ENTER + ENTER_MS, duration: 750, easing: 'ease-out', fill: 'both' }),
+  ];
+  const skip = () => anims.forEach((a) => a.finish());
+  const key = (e) => { e.preventDefault(); e.stopPropagation(); skip(); };
+  const stop = () => {
+    if (vaultIntro?.el !== el) return;
+    vaultIntro = null;
+    window.removeEventListener('keydown', key, true);
+    anims.forEach((a) => a.cancel());
+    el.remove();
+    view.classList.remove('intro');
+    view.removeEventListener('pointerdown', skip);
+  };
+  view.classList.add('intro'); // nothing in the view takes the pointer while it plays
+  view.addEventListener('pointerdown', skip); // a click or key jumps to the end
+  window.addEventListener('keydown', key, true);
+  vaultIntro = { el, anims, stop };
+  Promise.all(anims.map((a) => a.finished)).then(stop, stop);
+}
+
+function openVault() {
+  const fresh = !vaultOpen;
+  closeMenus();
+  if (!vaultOpen) vaultReturnId = state.activeId || (groveOpen ? groveReturnId : null) || (todoOpen ? todoReturnId : null) || (questOpen ? questReturnId : null) || (rookeryOpen ? rookeryReturnId : null) || (mindOpen ? mindReturnId : null) || plantReturnId;
+  if (vaultReturnId === HOME) vaultReturnId = null;
+  closeTodoView();
+  closeQuests();
+  closeRookery();
   closeMindSpace();
   groveOpen = false;
   $('#project').classList.remove('grove-mode');
   $('#grovePanel').hidden = true;
-  todayOpen = true;
+  vaultOpen = true;
   state.activeId = null;
   plantReturnId = null;
-  history.replaceState(null, '', '#today');
+  history.replaceState(null, '', '#vault');
   $('#empty').hidden = true;
   $('#project').hidden = true;
-  $('#trail').hidden = true;
-  $('#todayView').hidden = false;
-  $('#plantBtn').setAttribute('aria-pressed', 'false');
-  document.title = 'Today · Grove';
-  clearInterval(todayClock);
-  todayClock = setInterval(placeNowLine, 1000);
-  dayScrolled = false;
-  renderTabs(); // draws the board (renderToday), and fetches the plan if the day has turned
+  $('#vaultView').hidden = false;
+  document.title = 'Tree Vault · Grove';
+  layoutVault();
+  if (fresh && takeIntro(VAULT_INTRO)) playVaultIntro(); // the week loads while it plays
+  vault.scrolled = false;
+  vault.focus = null; // it always opens on the whole week
+  clearInterval(vaultClock);
+  vaultClock = setInterval(tickVault, 30000);
+  loadVault(weekOf()); // always opens on this week
+  renderTabs();
 }
 
-// hide the view without going anywhere (setActive / openGrove / openTodoView do the going)
-function closeToday() {
-  todayOpen = false;
-  clearInterval(todayClock);
-  todayClock = null;
-  $('#todayView').hidden = true;
+// hide the view without going anywhere (setActive / openGrove / ... do the going)
+function closeVault() {
+  if (!vaultOpen) return;
+  vaultIntro?.stop();
+  cancelVaultDrag();
+  vaultOpen = false;
+  clearInterval(vaultClock);
+  vaultClock = null;
+  $('#vaultView').hidden = true;
 }
 
-function leaveToday() {
-  const back = state.projects.find((p) => p.id === todayReturnId && !p.archived) || liveProjects()[0];
+function leaveVault() {
+  const back = state.projects.find((p) => p.id === vaultReturnId && !p.archived) || liveProjects()[0];
   setActive(back ? back.id : null);
 }
 
-// Fetch the plan for the current local day (on the write queue, so it lands after any pin in flight)
-let planLoading = false;
-function loadPlan() {
-  if (planLoading) return;
-  planLoading = true;
-  const date = todayKey();
-  state.plan = { date, pins: [], hidden: [], slots: {} };
-  queue = queue.then(async () => {
-    try { state.plan = await api.plan(date); }
-    catch (e) { toast(`Couldn't load today's plan: ${e.message}`); }
-    finally { planLoading = false; }
-    renderTabs();
-  });
+// Esc: let go of a stretch first, then zoom back out, then leave
+function escVault() {
+  if (vault.drag) cancelVaultDrag();
+  else if (vault.focus !== null) focusVaultDay(null);
+  else leaveVault();
 }
 
-// Save part of today's board ({ pins } or { hidden }): optimistic, the whole list each time, on the queue
-function savePlan(part) {
-  const { date } = state.plan;
-  state.plan = { ...state.plan, ...part };
-  renderTabs();
+// One day on its own: clicking a date zooms into it, clicking it again (or Esc) zooms back out to the week.
+// The day keeps its place in the week (data-day stays 0–6), so dragging works as before.
+function focusVaultDay(day) {
+  if (day === vault.focus) return;
+  const from = vault.focus;
+  vault.focus = day;
+  renderVault();
+  if (calmMotion()) return;
+  // zooming in grows from the day's column; zooming out settles back into the week
+  const grow = day !== null;
+  const origin = `${(((grow ? day : from) + 0.5) / 7) * 100}% 0`;
+  for (const el of [$('#vaultDays'), $('#vaultGrid')]) {
+    el.animate([
+      { transform: `scaleX(${grow ? 0.4 : 1.6})`, opacity: 0.2, transformOrigin: origin },
+      { transform: 'none', opacity: 1, transformOrigin: origin },
+    ], { duration: 220, easing: 'cubic-bezier(0.2, 0.7, 0.2, 1)' });
+  }
+}
+
+// ‹ › step a week, or a day while one is on its own (crossing into the next week loads it)
+function stepVault(dir) {
+  if (vault.focus === null) { loadVault(plusDays(vault.week, 7 * dir)); return; }
+  const day = vault.focus + dir;
+  if (day < 0 || day > 6) { vault.focus = (day + 7) % 7; loadVault(plusDays(vault.week, 7 * dir)); }
+  else { vault.focus = day; renderVault(); }
+}
+
+// Every 30 s: move the now line (nothing else changes with time; a new day redraws for today's marks and bin)
+function tickVault() {
+  if (!vault.drag && vault.today !== todayKey()) { renderVault(); return; }
+  placeVaultNow();
+}
+
+function layoutVault() {
+  if (vaultOpen) $('#vaultView').style.setProperty('--vault-top', `${document.querySelector('.topbar').offsetHeight}px`);
+}
+
+// Fetch a week (on the write queue, so it lands after any save in flight)
+function loadVault(week) {
+  cancelVaultDrag();
+  vault.week = week;
+  vault.blocks = [];
+  vault.before = null;
+  renderVault();
   queue = queue.then(async () => {
-    try { await api.setPlan(date, part); }
-    catch (e) {
-      toast(e.message);
-      try { state.plan = await api.plan(date); } catch { /* keep what we have */ }
-      renderTabs();
+    try {
+      const got = await api.vault(week);
+      if (vault.week === week) takeVault(got);
+    } catch (e) {
+      if (vault.week === week && vaultOpen) toast(`Couldn't open the Tree Vault: ${e.message}`);
     }
+    renderVault();
   });
 }
 
-// ☆ / ★ (unpinning also takes it off the day's timeline)
-function togglePin(key) {
-  if (!isPinned(key)) { savePlan({ pins: [...state.plan.pins, key] }); return; }
-  const part = { pins: state.plan.pins.filter((k) => k !== key) };
-  if (hoursOf(key).length) part.slots = withoutSlot(key);
-  savePlan(part);
+// A week from the server, its blocks kept out of the night (older ones may reach into it)
+function takeVault(got) {
+  vault.blocks = got.blocks.map(vaultAwake).filter(Boolean);
+  vault.before = got.before ? { week: got.before.week, blocks: got.before.blocks.map(vaultAwake).filter(Boolean) } : null;
+}
+// Change another week than the one in view (yesterday's bin on a Sunday): fetched whole, changed, saved, on the queue
+function editOtherWeek(week, change) {
+  queue = queue.then(async () => {
+    try {
+      const got = await api.vault(week);
+      await api.setVault(week, change(got.blocks.map(vaultAwake).filter(Boolean)));
+    } catch (e) { toast(e.message); }
+  });
+}
+// reload the week after a refused write
+async function reloadVault(week) {
+  try { const got = await api.vault(week); if (vault.week === week) takeVault(got); } catch { /* keep what we have */ }
+  renderTabs();
+}
+// Save the week's blocks: optimistic, the whole list each time, on the queue
+function saveVault(blocks) {
+  const week = vault.week;
+  vault.blocks = blocks;
+  renderVault();
+  queue = queue.then(async () => {
+    try { await api.setVault(week, blocks); }
+    catch (e) { toast(e.message); await reloadVault(week); }
+  });
 }
 
-// ---- the day planner: { key: [starts] } on today's plan, every block 30 minutes ----
-// A start is in hours on the half hour: 9 = 9:00, 9.5 = 9:30 (older whole-hour days read as :00).
-const DAY_HOUR_H = 64;          // px per hour; each half-hour row is half that, matches .day-hour in style.css
-let dayScrolled = false;        // scrolled to the current hour since Today opened?
-let dayDrag = null;             // { key, from } while dragging (from = the block's start, null for a list row)
-const daySlots = () => state.plan.slots || {};
-const hoursOf = (key) => (Object.hasOwn(daySlots(), key) ? [daySlots()[key]].flat() : []);
-const hourLabel = (h) => new Date(2000, 0, 1, Math.floor(h), (h % 1) * 60)
-  .toLocaleTimeString([], h % 1 ? { hour: 'numeric', minute: '2-digit' } : { hour: 'numeric' });
-// Take one block off the timeline, or all of a thing's blocks when no hour is given
-function withoutSlot(key, hour = null) {
-  const slots = { ...daySlots() };
-  const rest = hour == null ? [] : hoursOf(key).filter((h) => h !== hour);
-  if (rest.length) slots[key] = rest; else delete slots[key];
-  return slots;
+// Blocks can be added, moved, stretched and taken off any time, past ones too (the lock on the past was
+// removed on purpose)
+function addVaultBlock(key, day, start, len) {
+  if (vault.blocks.length >= VAULT_MAX) { toast(`A week can hold up to ${VAULT_MAX} blocks. Take some off first.`); return; }
+  saveVault([...vault.blocks, { id: vaultId(), key, day, start, end: start + len }]);
 }
 
-// Put a thing on an hour (pinning it to the plan too, since it's now part of the day).
-// from = the block being moved; without it this adds another block.
-function scheduleAt(key, hour, from = null) {
-  if (hoursOf(key).includes(hour)) return;
-  const hours = [...hoursOf(key).filter((h) => h !== from), hour].sort((a, b) => a - b);
-  const part = { slots: { ...daySlots(), [key]: hours } };
-  if (!isPinned(key)) part.pins = [...state.plan.pins, key];
-  savePlan(part);
+// Moving keeps the block's length and its red overrun (cut short if it would reach past 11 PM)
+function moveVaultBlock(id, day, start) {
+  const b = vault.blocks.find((x) => x.id === id);
+  if (!b || (b.day === day && b.start === start)) return;
+  saveVault(vault.blocks.map((x) => (x.id === id ? vaultAwake({ ...x, day, start, end: start + (b.end - b.start) }) : x)));
 }
 
-function unschedule(key, hour) {
-  if (hoursOf(key).includes(hour)) savePlan({ slots: withoutSlot(key, hour) });
+function removeVaultBlock(id) {
+  saveVault(vault.blocks.filter((x) => x.id !== id));
 }
 
-// ✕: clear a thing off today's board (it's back tomorrow, when the day starts with nothing hidden)
-function hideFromToday(key) {
-  savePlan({ hidden: [...(state.plan.hidden || []), key] });
+// The Neglected bin: a block dropped on it leaves the grid but keeps its day and times, to look back on
+function binVaultBlock(id) {
+  saveVault(vault.blocks.map((x) => (x.id === id ? { ...x, binned: true } : x)));
+}
+// Out of the bin onto a day: planned again there, keeping its length (its red overrun and the bin mark go)
+function unbinVaultBlock(week, id, day, start) {
+  const from = week === vault.week ? vault.blocks : vault.before?.week === week ? vault.before.blocks : [];
+  const b = from.find((x) => x.id === id);
+  if (!b) return;
+  const placed = { id: b.id, key: b.key, day, start, end: start + (b.end - b.start) };
+  if (week === vault.week) { saveVault(vault.blocks.map((x) => (x.id === id ? placed : x))); return; }
+  // from the week before (yesterday's bin on a Sunday): taken off there, added here as a new block
+  if (vault.blocks.length >= VAULT_MAX) { toast(`A week can hold up to ${VAULT_MAX} blocks. Take some off first.`); return; }
+  vault.before = { ...vault.before, blocks: vault.before.blocks.filter((x) => x.id !== id) };
+  editOtherWeek(week, (blocks) => blocks.filter((x) => x.id !== id));
+  saveVault([...vault.blocks, { ...placed, id: vaultId() }]);
+}
+// ✕ on a bin row: thrown out for good
+function dropBinned(week, id) {
+  if (week === vault.week) { removeVaultBlock(id); return; }
+  if (vault.before?.week !== week) return;
+  vault.before = { ...vault.before, blocks: vault.before.blocks.filter((x) => x.id !== id) };
+  editOtherWeek(week, (blocks) => blocks.filter((x) => x.id !== id));
+  renderVault();
 }
 
-// "Bring back": everything cleared off one lane today
-function unhideLane(lane) {
-  const prefix = `${LANE_KEYS[lane]}:`;
-  savePlan({ hidden: (state.plan.hidden || []).filter((k) => !k.startsWith(prefix)) });
-}
-
-// ---- items: { key, lane, icon, label, sub, done, tick?, action?, tag?, bar?, kids?, open, urgency? }
-// label / sub / tag are HTML, already escaped.
-function routineItem(t) {
-  const inst = state.projects.find((p) => p.templateId === t.id && p.date === todayKey());
-  // the early-bonus tag: today's day if started, else the template's time
-  const bonus = inst ? bonusState(inst) : t.bonusBy ? bonusState({ ...t, date: todayKey(), tasks: [] }) : null;
-  const by = bonus && bonusLabel((inst || t).bonusBy);
-  const tag = !bonus ? ''
-    : bonus === 'earned' ? `<span class="bonus-tag earned" title="Finished before ${by}: +30% early bonus">⭐ +30%</span>`
-    : bonus === 'open' ? `<span class="bonus-tag" title="Finish every task before ${by} for a +30% early bonus">⏰ by ${by}</span>`
-    : `<span class="bonus-tag missed" title="No early bonus today">⏰ ${by} passed</span>`;
-  const base = { key: `routine:${t.id}`, lane: 'routines', icon: '☀', label: esc(t.name), tag };
-  if (!inst) {
-    return { ...base, done: false, urgency: 3, sub: '',
-      action: { text: 'Start', run: () => startRoutine(t.id, { stay: true }) },
-      open: () => startRoutine(t.id) };
+// Overlapping blocks share their day's width: each gets a column within its cluster of overlaps. A block's red
+// overrun counts as part of it, so a stretch running into the next block shows the clash side by side.
+function packVaultDay(blocks) {
+  const out = new Map();
+  let cluster = [], cols = [], clusterEnd = -1;
+  const flush = () => { for (const b of cluster) out.get(b.id).n = cols.length; cluster = []; cols = []; };
+  for (const b of [...blocks].sort((x, y) => x.start - y.start || vaultTail(y) - vaultTail(x))) {
+    const tail = vaultTail(b);
+    if (b.start >= clusterEnd) { flush(); clusterEnd = -1; }
+    let c = cols.findIndex((end) => end <= b.start);
+    if (c < 0) { c = cols.length; cols.push(tail); } else cols[c] = tail;
+    out.set(b.id, { col: c, n: 1 });
+    cluster.push(b);
+    clusterEnd = Math.max(clusterEnd, tail);
   }
-  const tasks = inst.tasks || [];
-  const done = !!inst.archived || inst.progress >= 100;
-  return { ...base, done, bar: inst.progress,
-    urgency: done ? 4 : 2, // started, then not started, then done
-    sub: '',
-    kids: inst.archived ? [] : tasks.filter((x) => !x.done).map((x) => ({ id: x.id, label: esc(x.name), tick: () => toggleTask(x.id, inst.id) })),
-    open: () => setActive(inst.id) };
+  flush();
+  return out;
 }
 
-// A journey is one row: its name, where it's at, its potion. The work itself happens in the journey.
-function journeyItem(p) {
-  return { key: `journey:${p.id}`, lane: 'journeys', icon: '🧭', label: esc(p.name), done: p.progress >= 100, sub: '',
-    bar: p.progress, open: () => setActive(p.id) };
-}
+// the ledger's sections, top to bottom. Meals (Lunch, Dinner: VAULT_MEALS) sit apart above the other routines,
+// and their section is left out when there are none.
+const VAULT_LANES = [
+  { lane: 'routines', icon: '☀', title: 'Meals', items: () => state.templates.filter((t) => VAULT_MEALS.has(`routine:${t.id}`)).map(routineThing), hideEmpty: true },
+  { lane: 'routines', icon: '☀', title: 'Routines', items: () => state.templates.filter((t) => !VAULT_MEALS.has(`routine:${t.id}`)).map(routineThing), empty: 'No routines yet.' },
+  { lane: 'journeys', icon: '🧭', title: 'Journeys', items: () => liveProjects().filter(isJourney).map(journeyThing), empty: 'No journeys under way.' },
+  { lane: 'todos', icon: '☑', title: 'Todos', items: () => todosLeft().map(todoThing), empty: 'Nothing left to do.' },
+];
 
-function todoItem(t) {
-  return { key: `todo:${t.id}`, lane: 'todos', icon: '☑', label: esc(t.name), sub: '', done: !!t.done,
-    tag: `<span class="todo-worth-tag" title="Worth ${fmtPct(todoWorth(t))}% of the Grove bar">🌳 ${fmtPct(todoWorth(t))}%</span>`,
-    tick: () => tickTodo(t.id), open: openTodoView };
-}
-
-// A pin key → its item, or null when the thing is gone
-function resolvePin(key) {
-  const at = key.indexOf(':');
-  const kind = key.slice(0, at), rest = key.slice(at + 1);
-  if (kind === 'todo') { const t = state.todos.find((x) => x.id === rest); return t ? todoItem(t) : null; }
-  if (kind === 'routine') { const t = state.templates.find((x) => x.id === rest); return t ? routineItem(t) : null; }
-  if (kind === 'journey') { const p = state.projects.find((x) => x.id === rest && isJourney(x) && !x.archived); return p ? journeyItem(p) : null; }
-  return null; // gone, or an older kind of pin
-}
-const planItems = () => state.plan.pins.map(resolvePin).filter(Boolean);
-
-const LANE_ICONS = { routines: '☀', journeys: '🧭', todos: '☑' };
-function todayRowHtml(it, inPlan = false) {
-  todayItems.set(it.key, it);
-  const pinned = isPinned(it.key);
-  const sub = it.sub;
-  const lead = it.tick
-    ? `<button type="button" class="trow-tick" data-act="tick" aria-pressed="${it.done}" title="${it.done ? 'Untick' : 'Done'}"><span class="todo-box">${CHECK_SVG}</span></button>`
-    : `<span class="trow-icon" aria-hidden="true">${it.icon}</span>`;
-  return `<li class="trow${it.done ? ' done' : ''}" data-key="${esc(it.key)}" draggable="true">
-    <div class="trow-main">
-      ${inPlan ? `<span class="trow-lane" title="${it.lane}" aria-hidden="true">${LANE_ICONS[it.lane]}</span>` : ''}
-      ${lead}
-      <button type="button" class="trow-open" data-act="open" title="Open">
-        <span class="trow-label">${it.label}</span>${sub ? `<small class="trow-sub">${sub}</small>` : ''}
-      </button>
-      ${it.tag || ''}
-      ${it.action ? `<button type="button" class="btn btn-gold small trow-act" data-act="action">${it.action.text}</button>` : ''}
-      <button type="button" class="trow-pin" data-act="pin" aria-pressed="${pinned}" title="${pinned ? 'Unpin from today’s plan' : 'Pin to today’s plan'}">${pinned ? '★' : '☆'}</button>
-      ${inPlan ? '' : `<button type="button" class="trow-hide" data-act="hide" title="Clear off today (back tomorrow)" aria-label="Clear ${it.label} off today">${X_SVG}</button>`}
-    </div>
-    ${it.bar != null ? `<span class="trow-bar"><i style="${legFillStyle(it.bar)}"></i></span>` : ''}
-    ${!inPlan && it.kids?.length ? `<ul class="trow-kids">${it.kids.map((k) => `<li>
-      <button type="button" class="trow-kid" data-act="kid" data-kid="${esc(k.id)}" aria-pressed="false"><span class="todo-box">${CHECK_SVG}</span><span>${k.label}</span></button>
-    </li>`).join('')}</ul>` : ''}
-  </li>`;
-}
-
-// Draw one lane: the items not cleared off today, then a "bring back" link if any were.
-// Keeps the list's scroll position.
-function fillLane(id, lane, items, emptyText) {
-  const shown = items.filter((i) => !isHidden(i.key));
-  const gone = items.length - shown.length;
-  const list = $(`#${id} .lane-list`);
-  const top = list.scrollTop;
-  list.innerHTML = (shown.map((i) => todayRowHtml(i)).join('')
-    || `<li class="lane-empty">${gone ? 'All cleared for today.' : emptyText}</li>`)
-    + (gone ? `<li class="lane-unhide"><button type="button" data-unhide="${lane}">↺ Bring back ${gone} cleared</button></li>` : '');
-  list.scrollTop = top;
-  const open = shown.filter((i) => !i.done).length;
-  $(`#${id} .lane-count`).textContent = open ? `· ${open}` : '';
-}
-
-// The day planner: 48 half-hour rows, each holding the things put on it as 30-minute blocks (side by
-// side when they share a slot), and a line at the current time.
-function renderDay() {
-  const byHour = Array.from({ length: 48 }, () => []);
-  const order = (k) => { const i = state.plan.pins.indexOf(k); return i < 0 ? Infinity : i; };
-  const keys = Object.keys(daySlots()).sort((a, b) => order(a) - order(b));
-  for (const key of keys) {
-    const it = todayItems.get(key) || resolvePin(key);
-    if (it) for (const h of hoursOf(key)) byHour[Math.round(h * 2)]?.push(it);
+function renderVault() {
+  if (!vaultOpen || vault.drag) return; // a drag is under way: draw once it lands
+  const week = vault.week;
+  const today = todayKey();
+  const thisWeek = week === weekOf();
+  const days = VAULT_DAYS.map((_, i) => plusDays(week, i));
+  const last = keyDate(days[6]);
+  const focus = vault.focus;
+  // the days drawn: the whole week, or the one whose date was clicked
+  const drawn = focus === null ? days.map((_, i) => i) : [focus];
+  const view = $('#vaultView');
+  view.classList.toggle('focused', focus !== null);
+  view.style.setProperty('--vault-cols', drawn.length);
+  const prev = $('#vaultPrev'), next = $('#vaultNext'), here = $('#vaultThis');
+  if (focus === null) {
+    $('#vaultRange').textContent = `${dayLabel(days[0])} – ${dayLabel(days[6])}, ${last.getFullYear()}`;
+    here.textContent = 'This week';
+    here.disabled = thisWeek;
+  } else {
+    $('#vaultRange').textContent = keyDate(days[focus]).toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' });
+    here.textContent = 'Today';
+    here.disabled = days[focus] === today;
   }
-  const scroll = $('#dayScroll');
-  const top = scroll.scrollTop;
-  const d = new Date(), nowH = d.getHours();
-  const nowRow = nowH * 2 + (d.getMinutes() >= 30 ? 1 : 0);
-  $('#dayHours').innerHTML = byHour.map((items, row) => {
-    const h = row / 2, half = row % 2 === 1;
-    return `<li class="day-hour${half ? ' half' : ''}${row === nowRow ? ' now' : ''}" data-hour="${h}">
-    <span class="day-label">${half ? '' : hourLabel(h)}</span>
-    <ul class="day-slot">${items.map((it) => {
-      todayItems.set(it.key, it);
-      const lead = it.tick
-        ? `<button type="button" class="trow-tick" data-act="tick" aria-pressed="${it.done}" title="${it.done ? 'Untick' : 'Done'}"><span class="todo-box">${CHECK_SVG}</span></button>`
-        : `<span class="day-icon" aria-hidden="true">${it.icon}</span>`;
-      return `<li class="day-block lane-${it.lane}${it.done ? ' done' : ''}" data-key="${esc(it.key)}" draggable="true">
-        ${lead}
-        <button type="button" class="day-open" data-act="open" title="${it.label}">${it.label}</button>
-        <button type="button" class="day-unslot" data-act="unslot" title="Take this block off the timeline" aria-label="Take ${it.label} at ${hourLabel(h)} off the timeline">${X_SVG}</button>
-      </li>`;
-    }).join('')}</ul>
-  </li>`;
+  const unit = focus === null ? 'week' : 'day';
+  for (const [btn, say] of [[prev, `The ${unit} before`], [next, `The ${unit} after`]]) {
+    btn.title = say;
+    btn.setAttribute('aria-label', say);
+  }
+  renderVaultQuest();
+
+  // the blocks whose things still exist, with their names (binned ones go to the bin, not the grid)
+  const things = new Map();
+  const thing = (key) => { if (!things.has(key)) things.set(key, thingOf(key)); return things.get(key); };
+  const shown = vault.blocks.filter((b) => thing(b.key) && !b.binned);
+  vault.today = today;
+
+  // the ledger: names only, to drag
+  const shelf = $('#vaultShelf');
+  const shelfTop = shelf.scrollTop;
+  shelf.innerHTML = `<h2>The ledger</h2>`
+    + VAULT_LANES.map((l) => {
+      const items = l.items();
+      if (!items.length && l.hideEmpty) return '';
+      return `<section class="vault-group">
+        <h3><span aria-hidden="true">${l.icon}</span> ${l.title}</h3>
+        <ul>${items.map((it) => `<li class="vault-chip lane-${l.lane}${vaultTint(it.key)}" draggable="true" data-key="${esc(it.key)}" title="${it.label}">
+          <span class="vault-chip-icon" aria-hidden="true">${l.icon}</span><span class="vault-chip-name">${it.label}</span>
+        </li>`).join('') || `<li class="vault-none">${l.empty}</li>`}</ul>
+      </section>`;
+    }).join('')
+    + vaultBinHtml(days, thing);
+  shelf.scrollTop = shelfTop;
+
+  // each date is a button: it zooms into that day, and on a day on its own it zooms back out to the week
+  $('#vaultDays').innerHTML = `<div class="vault-corner"></div>` + drawn.map((i) => {
+    const d = days[i], full = keyDate(d).toLocaleDateString([], { weekday: 'long' });
+    const say = focus === null ? `See ${full} on its own` : 'Back to the whole week';
+    return `<button type="button" class="vault-dayhead${d === today ? ' today' : ''}" data-focus-day="${i}" title="${say}" aria-label="${say}">
+      <span>${focus === null ? VAULT_DAYS[i] : full}</span><b>${keyDate(d).getDate()}</b>
+    </button>`;
   }).join('');
-  if (!dayScrolled && scroll.clientHeight) {
-    scroll.scrollTop = Math.max(0, nowH - 1) * DAY_HOUR_H;
-    dayScrolled = true;
-  } else scroll.scrollTop = top;
-  placeNowLine();
+
+  const H = VAULT_HOUR_H;
+  const gutter = `<div class="vault-gutter">${Array.from({ length: 23 }, (_, i) => i + 1)
+    .map((h) => `<span style="top:${h * H}px">${hourLabel(h)}</span>`).join('')}</div>`;
+  // the night (11 PM to 7 AM) is shaded on every day: nothing can be dropped or stretched into it
+  const night = `<div class="vault-night" style="top:0;height:${VAULT_WAKE * H}px" title="Night: off-limits until 7 AM"></div>
+    <div class="vault-night" style="top:${VAULT_SLEEP * H}px;height:${(24 - VAULT_SLEEP) * H}px" title="Night: off-limits from 11 PM"></div>`;
+  const clock = vaultClockLabel;
+  const cols = drawn.map((day) => {
+    const d = days[day];
+    const mine = shown.filter((b) => b.day === day);
+    const pack = packVaultDay(mine);
+    // rest: the free time between the day's blocks (red overruns eat into it), see-through
+    const rest = (mine.length ? vaultRest(day, mine) : []).map((g) => `<div class="vault-rest" style="top:${g.from / 60 * H}px;height:${(g.to - g.from) / 60 * H}px"
+      title="Rest · ${clock(g.from)} – ${clock(g.to)}">${g.to - g.from >= 45 ? '<span>rest</span>' : ''}</div>`).join('');
+    return `<div class="vault-col${d === today ? ' today' : ''}" data-day="${day}">${night}${rest}${mine.map((b) => {
+      const it = thing(b.key), { col, n } = pack.get(b.id), len = b.end - b.start, over = overOf(b);
+      const pos = `left:calc(${(col / n) * 100}% + 2px);width:calc(${100 / n}% - 4px)`;
+      const ran = over ? ` · ran ${vaultOverLabel(over)} over, to ${hourLabel(vaultTail(b))}` : '';
+      // the red stretch it ran over, hanging under it; its handle sits at its bottom (set with the red handle)
+      const overrun = over ? `<div class="vault-overrun" data-over-of="${esc(b.id)}" style="top:${b.end * H}px;height:${over * H}px;${pos}"
+        title="${it.label} ran ${vaultOverLabel(over)} over"><span class="vault-overgrip" data-overgrip title="Drag to say how far it ran over" aria-hidden="true"></span></div>` : '';
+      // the ✕, the plan grip and the red handle: every block can be taken off, moved (draggable), stretched and
+      // said to have run over, whenever
+      return `<div class="vault-block lane-${it.lane}${vaultTint(b.key)}${len < VAULT_SHORT ? ' short' : ''}${over ? ' overran' : ''}" draggable="true" data-id="${esc(b.id)}"
+        style="top:${b.start * H}px;height:${len * H}px;${pos}"
+        title="${it.label} · ${vaultSpan(b)}${ran}">
+        <span class="vault-bname"><span aria-hidden="true">${it.icon}</span> ${it.label}</span>
+        <span class="vault-btime">${vaultSpan(b)}${over ? ` <b class="vault-ran">+${vaultOverLabel(over)}</b>` : ''}</span>
+        <button type="button" class="vault-unblock" data-unblock title="Take it off the week" aria-label="Take ${it.label} off ${VAULT_DAYS[day]}">${X_SVG}</button>
+        <span class="vault-grip" aria-hidden="true"></span>
+        ${over ? '' : `<span class="vault-overgrip" data-overgrip title="It ran over: drag down" aria-hidden="true"></span>`}
+      </div>${overrun}`;
+    }).join('')}</div>`;
+  }).join('');
+  const scroll = $('#vaultScroll');
+  const top = scroll.scrollTop;
+  $('#vaultGrid').innerHTML = gutter + cols + `<div class="vault-now" id="vaultNow" hidden></div>`;
+  if (!vault.scrolled && scroll.clientHeight) { scroll.scrollTop = 7 * H - 8; vault.scrolled = true; }
+  else scroll.scrollTop = top;
+  // the day headers line up with the columns whatever the scrollbar takes
+  $('#vaultView').style.setProperty('--vault-scrollbar', `${scroll.offsetWidth - scroll.clientWidth}px`);
+  placeVaultNow();
 }
 
-function placeNowLine() {
+// The Neglected bin, at the foot of the ledger: blocks you had to let go, to look back on. It lists today and
+// yesterday (this week), the day on its own and the one before (a day zoomed in), or the whole week (another
+// week), newest day first. The day before a Sunday comes from the week before (vault.before).
+function vaultBinHtml(days, thing) {
+  const today = todayKey();
+  let want; // [{ week, day, date }]
+  const dayOf = (i) => (i >= 0 ? { week: vault.week, day: i, date: days[i] } : vault.before && { week: vault.before.week, day: 6, date: plusDays(vault.week, -1) });
+  if (vault.focus !== null) want = [dayOf(vault.focus), dayOf(vault.focus - 1)];
+  else if (vault.week === weekOf()) { const t = new Date().getDay(); want = [dayOf(t), dayOf(t - 1)]; }
+  else want = [6, 5, 4, 3, 2, 1, 0].map(dayOf);
+  const yesterday = plusDays(today, -1);
+  const groups = want.filter(Boolean).map(({ week, day, date }) => {
+    const from = week === vault.week ? vault.blocks : vault.before?.blocks || [];
+    const rows = from.filter((b) => b.binned && b.day === day && thing(b.key)).sort((x, y) => x.start - y.start);
+    const when = date === today ? 'Today' : date === yesterday ? 'Yesterday' : keyDate(date).toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' });
+    return { when, rows, week };
+  });
+  const body = groups.filter((g) => g.rows.length).map((g) => `<h4>${g.when}</h4>
+    <ul>${g.rows.map((b) => { const it = thing(b.key); return `<li class="vault-binned lane-${it.lane}${vaultTint(b.key)}" draggable="true" data-bin-id="${esc(b.id)}" data-bin-week="${g.week}" title="${it.label} · was ${vaultSpan(b)} · drag onto a day to plan it again">
+      <span class="vault-chip-icon" aria-hidden="true">${it.icon}</span><span class="vault-chip-name">${it.label}</span>
+      <small>${vaultSpan(b)}</small>
+      <button type="button" class="vault-unbin" data-unbin title="Throw it out" aria-label="Throw ${it.label} out of the bin">${X_SVG}</button>
+    </li>`; }).join('')}</ul>`).join('');
+  return `<section class="vault-group vault-bin" id="vaultBin">
+    <h3><span aria-hidden="true">🍂</span> Neglected</h3>
+    ${body || `<p class="vault-none">Drop a block here when you had to let it go.</p>`}
+  </section>`;
+}
+
+// the line at the current time, in today's column, while this week is in view
+function placeVaultNow() {
+  const line = $('#vaultNow');
+  if (!line || !vaultOpen) return;
   const d = new Date();
-  const line = $('#dayNow');
+  // (with one day on its own, only when that day is today)
+  const off = vault.week !== weekOf(d) || (vault.focus !== null && vault.focus !== d.getDay());
+  if (off) { line.hidden = true; return; }
   line.hidden = false;
-  line.style.top = `${(d.getHours() + d.getMinutes() / 60) * DAY_HOUR_H}px`;
+  line.style.setProperty('--day', vault.focus === null ? d.getDay() : 0);
+  line.style.top = `${(d.getHours() + d.getMinutes() / 60) * VAULT_HOUR_H}px`;
 }
 
-function renderToday() {
-  if (!todayOpen || dayDrag) return; // a drag onto the timeline is under way: draw once it lands
-  todayItems = new Map();
-  $('#todayDate').textContent = new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
-
-  renderTodayQuest();
-  const plan = planItems(), planDone = plan.filter((i) => i.done).length;
-  $('#todaySum').textContent = !plan.length ? 'Nothing planned yet'
-    : planDone === plan.length ? `All ${plan.length} planned done. A well-tended day.` : `${planDone} of ${plan.length} planned done`;
-  $('#todayPlan').innerHTML = plan.map((i) => todayRowHtml(i, true)).join('');
-  $('#todayPlanEmpty').hidden = plan.length > 0;
-
-  fillLane('laneRoutines', 'routines', state.templates.map(routineItem).sort((a, b) => a.urgency - b.urgency),
-    'No routines yet. Plant one with ＋ Plant.');
-  // the Journeys menu's order, full ones last
-  const journeys = liveProjects().filter(isJourney).map(journeyItem);
-  fillLane('laneJourneys', 'journeys', [...journeys.filter((i) => !i.done), ...journeys.filter((i) => i.done)], 'No journeys under way.');
-  fillLane('laneTodos', 'todos', todosLeft().map(todoItem), 'Nothing left to do.');
-  renderDay();
+// Stretching a block by its grip: snaps to quarter hours, at least 15 minutes, ending by 11 PM (the night).
+// Changes the block's element as it goes and saves on letting go (Esc puts it back).
+function cancelVaultDrag() {
+  const d = vault.drag;
+  if (!d) return;
+  vault.drag = null;
+  $('#vaultView').classList.remove('dragging', 'resizing');
+  $('#vaultView').querySelectorAll('.vault-ghost').forEach((g) => g.remove());
+  if (d.kind === 'resize') window.removeEventListener('pointermove', d.onMove);
+  renderVault();
 }
 
-// Dragging: a row (plan strip, lanes) onto a half-hour slot adds a block there, and a timeline block
-// onto a slot moves just that block. Dropping a block on the plan strip takes just that block off the
-// timeline; dropping a lane row there pins it.
-function wireDayDrag() {
-  const view = $('#todayView');
-  // the hovered drop target is marked .drop-target
-  const clearDrop = () => view.querySelectorAll('.drop-target').forEach((el) => el.classList.remove('drop-target'));
-  const endDrag = () => {
-    if (!dayDrag) return;
-    dayDrag = null;
-    clearDrop();
-    view.classList.remove('dragging');
-    renderToday();
+// mode 'plan' (the grip) changes where the block is planned to end; its red overrun is kept, cut short if it would
+// reach past 11 PM. mode 'over' (the red handle) says how far it ran over: dragged back to its end, the red goes.
+function startVaultResize(e, el, mode = 'plan') {
+  const b = vault.blocks.find((x) => x.id === el.dataset.id);
+  if (!b) return;
+  e.preventDefault();
+  e.stopPropagation();
+  const col = el.closest('.vault-col');
+  const H = VAULT_HOUR_H;
+  const drag = { kind: 'resize', id: b.id, el, col, end: b.end, over: overOf(b) };
+  // the red stretch under it: made while dragging when it has none yet
+  let red = col.querySelector(`.vault-overrun[data-over-of="${CSS.escape(b.id)}"]`);
+  if (mode === 'over' && !red) {
+    red = document.createElement('div');
+    red.className = 'vault-overrun';
+    red.style.cssText = `top:${b.end * H}px;height:0;left:${el.style.left};width:${el.style.width}`;
+    col.append(red);
+    el.classList.add('overran');
+  }
+  drag.onMove = (ev) => {
+    const y = vaultSnap((ev.clientY - col.getBoundingClientRect().top) / H);
+    if (mode === 'over') drag.over = Math.max(0, Math.min(VAULT_SLEEP, y) - b.end);
+    else {
+      drag.end = Math.min(VAULT_SLEEP, Math.max(b.start + 1 / VAULT_STEP, y));
+      drag.over = Math.min(overOf(b), VAULT_SLEEP - drag.end);
+      el.style.height = `${(drag.end - b.start) * H}px`;
+      el.classList.toggle('short', drag.end - b.start < VAULT_SHORT);
+    }
+    if (red) { red.style.top = `${drag.end * H}px`; red.style.height = `${drag.over * H}px`; }
+    el.querySelector('.vault-btime').textContent = vaultSpan({ start: b.start, end: drag.end })
+      + (drag.over ? ` +${vaultOverLabel(drag.over)}` : '');
+  };
+  vault.drag = drag;
+  $('#vaultView').classList.add('resizing');
+  window.addEventListener('pointermove', drag.onMove);
+  window.addEventListener('pointerup', () => {
+    if (vault.drag !== drag) return; // cancelled with Esc
+    window.removeEventListener('pointermove', drag.onMove);
+    vault.drag = null;
+    $('#vaultView').classList.remove('resizing');
+    if (drag.end === b.end && drag.over === overOf(b)) { renderVault(); return; }
+    saveVault(vault.blocks.map((x) => {
+      if (x.id !== b.id) return x;
+      const next = { ...x, end: drag.end, over: drag.over };
+      if (!next.over) delete next.over;
+      return next;
+    }));
+  }, { once: true });
+}
+
+function wireVault() {
+  const view = $('#vaultView');
+  $('#vaultBtn').addEventListener('click', () => (vaultOpen ? leaveVault() : openVault()));
+  $('#vaultPrev').addEventListener('click', () => stepVault(-1));
+  $('#vaultNext').addEventListener('click', () => stepVault(1));
+  // This week, or Today while one day is on its own
+  $('#vaultThis').addEventListener('click', () => {
+    vault.scrolled = false;
+    if (vault.focus !== null) vault.focus = new Date().getDay();
+    if (vault.week !== weekOf()) loadVault(weekOf()); else renderVault();
+  });
+  // a date zooms into its day; the date of a day on its own zooms back out
+  $('#vaultDays').addEventListener('click', (e) => {
+    const head = e.target.closest('[data-focus-day]');
+    if (head) focusVaultDay(vault.focus === null ? Number(head.dataset.focusDay) : null);
+  });
+  window.addEventListener('resize', layoutVault);
+  view.addEventListener('click', (e) => {
+    const x = e.target.closest('[data-unblock]');
+    if (x) { removeVaultBlock(x.closest('.vault-block').dataset.id); return; }
+    const out = e.target.closest('[data-unbin]');
+    if (out) { const row = out.closest('.vault-binned'); dropBinned(row.dataset.binWeek, row.dataset.binId); }
+  });
+  view.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || vault.drag) return;
+    const grip = e.target.closest('.vault-grip');
+    if (grip) { startVaultResize(e, grip.closest('.vault-block')); return; }
+    // the red handle: on the block (no overrun yet) or at the foot of its red stretch
+    const red = e.target.closest('[data-overgrip]');
+    if (!red) return;
+    const of = red.closest('.vault-overrun')?.dataset.overOf;
+    const block = of ? view.querySelector(`.vault-block[data-id="${CSS.escape(of)}"]`) : red.closest('.vault-block');
+    if (block) startVaultResize(e, block, 'over');
+  });
+
+  // Dragging (native): a ledger name onto a day adds a 1-hour block at the quarter hour under the pointer;
+  // a block onto a day moves it there, keeping its length; a block onto the Neglected bin bins it, onto the rest
+  // of the ledger takes it off; a bin row onto a day plans it there again. A ghost shows where it will land.
+  const ghost = document.createElement('div');
+  ghost.className = 'vault-ghost';
+  const clearDrop = () => { ghost.remove(); view.querySelectorAll('.drop-target').forEach((el) => el.classList.remove('drop-target')); };
+  // where a drag over a day column would land: { day, start }
+  const landing = (e, col) => {
+    const d = vault.drag;
+    const y = (e.clientY - col.getBoundingClientRect().top) / VAULT_HOUR_H;
+    const raw = d.kind === 'move' ? vaultSnap(y - d.grab) : vaultSnap(y, Math.floor);
+    // kept out of the night: a block dropped on it lands at the edge of the waking hours
+    return { day: Number(col.dataset.day), start: Math.min(VAULT_SLEEP - d.len, Math.max(VAULT_WAKE, raw)) };
   };
   view.addEventListener('dragstart', (e) => {
-    const el = e.target.closest?.('[draggable="true"][data-key]');
-    if (!el) return;
-    const from = el.classList.contains('day-block') ? Number(el.closest('.day-hour').dataset.hour) : null;
-    dayDrag = { key: el.dataset.key, from };
-    e.dataTransfer.effectAllowed = from == null ? 'copy' : 'move';
-    e.dataTransfer.setData('text/plain', dayDrag.key);
+    if (vault.drag) { e.preventDefault(); return; } // stretching, not moving
+    const chip = e.target.closest?.('.vault-chip');
+    const binned = !chip && e.target.closest?.('.vault-binned');
+    const block = !chip && !binned && e.target.closest?.('.vault-block');
+    if (chip) vault.drag = { kind: 'new', key: chip.dataset.key, len: 1, grab: 0 };
+    else if (binned) {
+      const week = binned.dataset.binWeek;
+      const from = week === vault.week ? vault.blocks : vault.before?.blocks || [];
+      const b = from.find((x) => x.id === binned.dataset.binId);
+      if (!b) return;
+      vault.drag = { kind: 'unbin', week, id: b.id, key: b.key, len: b.end - b.start, grab: 0 };
+    } else if (block) {
+      const b = vault.blocks.find((x) => x.id === block.dataset.id);
+      if (!b) return;
+      const grab = (e.clientY - block.getBoundingClientRect().top) / VAULT_HOUR_H;
+      vault.drag = { kind: 'move', id: b.id, key: b.key, len: b.end - b.start, grab };
+      requestAnimationFrame(() => block.classList.add('moving'));
+    } else return;
+    e.dataTransfer.effectAllowed = chip ? 'copy' : 'move';
+    e.dataTransfer.setData('text/plain', vault.drag.key);
     view.classList.add('dragging');
   });
+  // a moved block over the ledger: the bin, or the rest of it (take it off)
+  const shelfTarget = (e) => e.target.closest('.vault-bin') || e.target.closest('.vault-shelf');
   view.addEventListener('dragover', (e) => {
-    if (!dayDrag) return;
-    const target = e.target.closest('.day-hour, .today-plan');
-    if (!target) return;
+    const d = vault.drag;
+    if (!d || d.kind === 'resize') return;
+    const col = e.target.closest('.vault-col');
+    const shelf = !col && d.kind === 'move' && shelfTarget(e);
+    if (!col && !shelf) { clearDrop(); return; }
     e.preventDefault();
-    e.dataTransfer.dropEffect = dayDrag.from == null ? 'copy' : 'move';
-    if (!target.classList.contains('drop-target')) { clearDrop(); target.classList.add('drop-target'); }
-  });
-  view.addEventListener('dragleave', (e) => {
-    const target = e.target.closest('.day-hour, .today-plan');
-    if (target && !target.contains(e.relatedTarget)) target.classList.remove('drop-target');
+    e.dataTransfer.dropEffect = d.kind === 'new' ? 'copy' : 'move';
+    if (shelf) {
+      ghost.remove();
+      view.querySelectorAll('.drop-target').forEach((el) => { if (el !== shelf) el.classList.remove('drop-target'); });
+      shelf.classList.add('drop-target');
+      return;
+    }
+    view.querySelectorAll('.drop-target').forEach((el) => el.classList.remove('drop-target'));
+    const { start } = landing(e, col);
+    if (ghost.parentNode !== col) col.append(ghost);
+    ghost.style.top = `${start * VAULT_HOUR_H}px`;
+    ghost.style.height = `${d.len * VAULT_HOUR_H}px`;
+    ghost.textContent = vaultSpan({ start, end: start + d.len });
   });
   view.addEventListener('drop', (e) => {
-    const drag = dayDrag;
-    const target = drag && e.target.closest('.day-hour, .today-plan');
-    if (!target) return;
+    const d = vault.drag;
+    if (!d || d.kind === 'resize') return;
+    const col = e.target.closest('.vault-col');
+    const shelf = !col && shelfTarget(e);
+    if (!col && !shelf) return;
     e.preventDefault();
-    dayDrag = null; // so the save below can draw
+    const at = col && landing(e, col);
+    vault.drag = null; // so the save below can draw
     clearDrop();
     view.classList.remove('dragging');
-    const { key, from } = drag;
-    if (target.classList.contains('day-hour')) scheduleAt(key, Number(target.dataset.hour), from);
-    else {
-      const part = {};
-      if (!isPinned(key)) part.pins = [...state.plan.pins, key];
-      if (from != null) part.slots = withoutSlot(key, from);
-      if (Object.keys(part).length) savePlan(part);
-    }
-    renderToday();
+    if (col && d.kind === 'new') addVaultBlock(d.key, at.day, at.start, d.len);
+    else if (col && d.kind === 'unbin') unbinVaultBlock(d.week, d.id, at.day, at.start);
+    else if (col) moveVaultBlock(d.id, at.day, at.start);
+    else if (d.kind === 'move' && shelf.classList.contains('vault-bin')) binVaultBlock(d.id);
+    else if (d.kind === 'move') removeVaultBlock(d.id);
+    renderVault();
   });
-  view.addEventListener('dragend', endDrag);
-}
-
-function wireToday() {
-  $('#todayBtn').addEventListener('click', () => (todayOpen ? leaveToday() : openToday()));
-  $('#todayView').addEventListener('click', (e) => {
-    const unhide = e.target.closest('[data-unhide]');
-    if (unhide) { unhideLane(unhide.dataset.unhide); return; }
-    const btn = e.target.closest('[data-act]');
-    const row = btn?.closest('[data-key]');
-    const it = row && todayItems.get(row.dataset.key);
-    if (!it) return;
-    const act = btn.dataset.act;
-    if (act === 'pin') togglePin(it.key);
-    else if (act === 'hide') hideFromToday(it.key);
-    else if (act === 'unslot') unschedule(it.key, Number(btn.closest('.day-hour').dataset.hour));
-    else if (act === 'open') it.open();
-    else if (act === 'action') { btn.disabled = true; it.action.run(); }
-    else if (act === 'tick' && it.tick) { row.classList.add(it.done ? 'unticking' : 'ticking'); it.tick(); }
-    else if (act === 'kid') {
-      const kid = it.kids?.find((k) => k.id === btn.dataset.kid);
-      if (kid) { btn.setAttribute('aria-pressed', 'true'); kid.tick(); }
-    }
+  view.addEventListener('dragend', () => {
+    if (!vault.drag || vault.drag.kind === 'resize') return;
+    vault.drag = null;
+    clearDrop();
+    view.classList.remove('dragging');
+    renderVault();
   });
-  $('#todayTodoForm').addEventListener('submit', (e) => {
-    e.preventDefault();
-    const input = $('#todayTodoName');
-    const name = input.value.trim();
-    if (!name) { input.focus(); return; }
-    input.value = '';
-    todoWrite(() => api.addTodo(name, TODO_WORTH_DEFAULT), () => toast(`☑ Added “${name}”`));
-  });
-  $('#todayTodoName').addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && e.target.value) { e.preventDefault(); e.stopPropagation(); e.target.value = ''; }
-  });
-  wireDayDrag();
 }
 
 // ---------- menus ----------
@@ -3177,7 +3629,7 @@ function routineItems() {
       : `Open · ${fmtPct(inst.progress)}%`;
     return `<div class="menu-row">
       <button class="menu-item" data-template="${esc(t.id)}">
-        <span class="mi-main"><b>${esc(t.name)}</b><small>${plural(t.tasks.length, 'task')}${worthOf(t) !== 100 ? ` · 🌳 ${fmtPct(worthOf(t))}%` : ''}${t.bonusBy ? ` · ⏰ ${esc(bonusLabel(t.bonusBy))}` : ''}</small></span>
+        <span class="mi-main"><b>${esc(t.name)}</b><small>${plural(t.tasks.length, 'task')}${worthOf(t) !== 100 ? ` · 🌳 ${fmtPct(worthOf(t))}%` : ''}</small></span>
         <span class="mi-action ${inst ? 'open' : ''}">${action}</span>
       </button>
       <button class="icon-btn mi-edit" data-edit-template="${esc(t.id)}" title="Edit routine" aria-label="Edit the ${esc(t.name)} routine">${PEN_SVG}</button>
@@ -3287,13 +3739,13 @@ async function deleteProject() {
 // ============================================================
 //  Mind Space (constellations of thoughts in data/mindspace.json)
 // ============================================================
-// A full-window night sky for organizing thoughts. Not trackers: nothing here touches Today or the Grove.
+// A full-window night sky for organizing thoughts. Not trackers: nothing here touches the Tree Vault or the Grove.
 // Each tree has a name, a colour, named shapes (nodes, x/y = the middle of their box) and links between
 // them. A node's kind sets its shape (MIND_KINDS). The code calls every node a "thought", whatever its
 // kind; on screen that word is only for the ovals, and "shape" covers them all.
 // Changes are applied here first, then the whole tree is saved on the shared queue with the `rev` it was
-// made on (the server refuses a stale one, and we load the latest). ⌘Z undoes changes to thoughts and
-// links, per tree, for this session. Pan and zoom are per session too.
+// made on (the server refuses a stale one, and we load the latest). There is no undo, on purpose.
+// Pan and zoom are per session.
 const MIND_LAST = 'grove.mind.open';
 const MIND_COLORS = [...STOPS.map(([, c]) => c), '#5cc8ff', '#ff9b5c', '#ff6b6b'];
 // The kinds of node, in dock order (same ids as MIND_KINDS in server.js). pts are the shape's corners in %
@@ -3311,7 +3763,6 @@ const MIND_KINDS = {
 };
 const kindOf = (n) => (Object.hasOwn(MIND_KINDS, n.kind) ? n.kind : 'trigger'); // older ones have no kind
 const MIND_ZOOM = [0.25, 2];
-const MIND_UNDOS = 60;
 const MIND_RETRY_MS = 5000;
 let mindOpen = false;
 let mindReturnId = null; // the tracker to go back to when the Mind Space closes
@@ -3325,9 +3776,9 @@ const mind = {
   rendering: false,   // redrawing the thoughts (a blur caused by that doesn't save)
   form: null,         // the tree form while it's open: { id (null = a new tree), color }
   drag: null,         // what the pointer is dragging, see wireMind
+  pinch: null,        // two fingers zooming, see startPinch
   sizes: new Map(),   // thought id → { w, h }, as drawn
   views: new Map(),   // tree id → { x, y, k, auto? }: pan in px, zoom; auto = fitted, not panned or zoomed since
-  undo: new Map(),    // tree id → JSON of { nodes, links } before each change
   hover: null,        // the shape under the pointer: its links' directions light up (see drawFlow)
   dirty: new Set(),   // trees with changes that haven't been saved
   offline: false,     // the last save couldn't reach the server
@@ -3336,13 +3787,189 @@ const mindTree = () => mind.trees.find((t) => t.id === mind.openId) || null;
 const mindThought = (id) => mindTree()?.nodes.find((n) => n.id === id) || null;
 const linkKey = (l) => [l.a, l.b].sort().join(' ');
 const calmMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+// On a phone (touch only, no hover) the Mind Space is view-only: travel, pan, pinch and tap a shape to see its
+// directions, but nothing can be added, moved, renamed or removed, so nothing is saved from there.
+const PHONE = matchMedia('(hover: none) and (pointer: coarse)');
+const mindReadOnly = () => PHONE.matches;
+const mindTouches = new Map(); // pointer id → { x, y }: fingers on the sky, for pinching
+const zoomRange = () => (mindReadOnly() ? [0.08, MIND_ZOOM[1]] : MIND_ZOOM); // a phone can step further back, to fit a whole tree
+
+// ---- the intro: the first time the Mind Space opens in a tab, a telescope is set down in the night forest and the
+// view tilts up to the sky. "Once" is kept in sessionStorage, which each tab has its own of and a reload keeps.
+const MIND_INTRO = 'grove.mind.intro';
+const INTRO_NIGHT = DAY_MS * 0.82; // a moment of the forest's night, the moon up on the right
+const TELESCOPE_SVG = `<svg viewBox="0 0 130 150" width="130" height="150">
+  <g stroke-linecap="round">
+    <line x1="65" y1="86" x2="65" y2="146" stroke="#3e2816" stroke-width="5"/>
+    <line x1="65" y1="86" x2="30" y2="146" stroke="#6b4528" stroke-width="5"/>
+    <line x1="65" y1="86" x2="100" y2="146" stroke="#6b4528" stroke-width="5"/>
+    <line x1="44" y1="118" x2="86" y2="118" stroke="#4e321c" stroke-width="2.5"/>
+  </g>
+  <g class="mi-tube">
+    <rect x="10" y="80" width="14" height="10" rx="2" fill="#7a5a22"/>
+    <polygon points="22,77 104,72 104,98 22,93" fill="#c9a24a"/>
+    <polygon points="22,77 104,72 104,78 22,81" fill="#ecd08a" opacity="0.6"/>
+    <rect x="44" y="74" width="5" height="22" fill="#8a6a2a"/>
+    <rect x="76" y="72" width="5" height="26" fill="#8a6a2a"/>
+    <rect x="102" y="68" width="14" height="34" rx="2" fill="#a8822f"/>
+    <ellipse cx="116" cy="85" rx="2.5" ry="15" fill="#bfefff"/>
+    <circle cx="65" cy="86" r="5" fill="#3e2816"/>
+  </g>
+</svg>`;
+// the little hill the telescope stands on: dark like the near trees, its top lit by the moon on the right
+const MOUND_SVG = `<svg class="mi-mound" viewBox="0 0 360 80" width="360" height="80" preserveAspectRatio="none">
+  <path d="M0,80 C70,78 104,22 180,18 C256,22 290,78 360,80 Z" fill="#0b211d"/>
+  <path d="M60,66 C110,30 140,20 180,18 C228,20 262,34 300,66" fill="none" stroke="rgba(190,240,215,0.22)" stroke-width="2" stroke-linecap="round"/>
+  <g stroke="#0b211d" stroke-width="2" stroke-linecap="round">
+    <path d="M120,30 l-2,-7 M124,28 l1,-8 M128,27 l3,-6"/>
+    <path d="M232,26 l-1,-7 M237,28 l2,-8 M242,30 l4,-6"/>
+    <path d="M176,19 l-1,-6 M184,19 l2,-6"/>
+  </g>
+</svg>`;
+// The phrase written in the empty sky as constellations: each letter is strokes through stars on a 4 × 6 grid
+// (y down), every corner a star and every stroke a link. INTRO_LINES are the preferred lines; a narrow window
+// wraps them further.
+const INTRO_LINES = ['YOU ARE THE THOUGHTS', 'AND EMOTIONS THAT YOU CHOOSE', 'NOT THE ONES THAT LEAD YOU'];
+const STAR_FONT = {
+  A: [[[0, 6], [2, 0], [4, 6]], [[0.83, 3.5], [3.17, 3.5]]],
+  C: [[[4, 1], [3, 0], [1, 0], [0, 1.5], [0, 4.5], [1, 6], [3, 6], [4, 5]]],
+  D: [[[0, 0], [0, 6], [2.5, 6], [4, 4], [4, 2], [2.5, 0], [0, 0]]],
+  E: [[[4, 0], [0, 0], [0, 6], [4, 6]], [[0, 3], [3, 3]]],
+  G: [[[4, 1], [3, 0], [1, 0], [0, 1.5], [0, 4.5], [1, 6], [3, 6], [4, 4.5], [4, 3.5], [2.5, 3.5]]],
+  H: [[[0, 0], [0, 6]], [[4, 0], [4, 6]], [[0, 3], [4, 3]]],
+  I: [[[0, 0], [0, 6]]],
+  L: [[[0, 0], [0, 6], [3.5, 6]]],
+  M: [[[0, 6], [0, 0], [2, 3], [4, 0], [4, 6]]],
+  N: [[[0, 6], [0, 0], [4, 6], [4, 0]]],
+  O: [[[2, 0], [4, 1.5], [4, 4.5], [2, 6], [0, 4.5], [0, 1.5], [2, 0]]],
+  R: [[[0, 6], [0, 0], [3, 0], [4, 1.5], [3, 3], [0, 3]], [[3, 3], [4, 6]]],
+  S: [[[4, 0.5], [1, 0], [0, 1.5], [4, 4.5], [3, 6], [0, 5.5]]],
+  T: [[[0, 0], [4, 0]], [[2, 0], [2, 6]]],
+  U: [[[0, 0], [0, 4.5], [1, 6], [3, 6], [4, 4.5], [4, 0]]],
+  Y: [[[0, 0], [2, 3], [4, 0]], [[2, 3], [2, 6]]],
+};
+const STAR_GAP = 2.2, STAR_SPACE = 5.2, STAR_LEAD = 6; // between letters, a space, between lines (grid units)
+const starGlyphW = (ch) => Math.max(...STAR_FONT[ch].flat().map((p) => p[0]));
+const starWordW = (w) => [...w].reduce((s, ch) => s + starGlyphW(ch), 0) + STAR_GAP * (w.length - 1);
+
+// SVG of the phrase for a view of w × h (top = the topbar's height)
+function introWordsSvg(w, h, top) {
+  const lineW = (words) => words.reduce((s, x) => s + starWordW(x), 0) + STAR_SPACE * (words.length - 1);
+  const u = clamp(w / 205, 3, 8); // px per grid unit
+  const lines = [];
+  for (const line of INTRO_LINES) { // wrap a line that doesn't fit
+    let cur = [];
+    for (const word of line.split(' ')) {
+      if (cur.length && lineW([...cur, word]) * u > w * 0.88) { lines.push(cur); cur = []; }
+      cur.push(word);
+    }
+    lines.push(cur);
+  }
+  const blockH = (lines.length * 6 + (lines.length - 1) * STAR_LEAD) * u;
+  let y = top + (h - top - blockH) / 2, stars = '', links = '';
+  for (const words of lines) {
+    let x = (w - lineW(words) * u) / 2;
+    for (const word of words) {
+      for (const ch of word) {
+        const seen = new Set();
+        for (const stroke of STAR_FONT[ch]) {
+          const pts = stroke.map(([px, py]) => [x + px * u, y + py * u]);
+          links += `<polyline points="${pts.map((p) => p.map((v) => v.toFixed(1)).join(',')).join(' ')}"/>`;
+          for (const [px, py] of pts) {
+            const k = `${px.toFixed(1)},${py.toFixed(1)}`;
+            if (seen.has(k)) continue;
+            seen.add(k);
+            stars += `<circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="${(1.3 + u * 0.12).toFixed(2)}"/>`;
+          }
+        }
+        x += (starGlyphW(ch) + STAR_GAP) * u;
+      }
+      x += (STAR_SPACE - STAR_GAP) * u; // the last letter already left a gap
+    }
+    y += (6 + STAR_LEAD) * u;
+  }
+  return `<svg class="mi-words" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}"><g class="mi-links">${links}</g><g class="mi-stars">${stars}</g></svg>`;
+}
+let mindIntro = null; // { el, anims, stop } while it plays
+
+function playMindIntro() {
+  const view = $('#mindView'), h = view.clientHeight;
+  const el = document.createElement('div');
+  el.className = 'mind-intro';
+  el.setAttribute('aria-hidden', 'true');
+  el.append(forestCopy(INTRO_NIGHT)); // the forest backdrop, always at night and dry
+  el.insertAdjacentHTML('beforeend', `<div class="mi-band"></div>${MOUND_SVG}<div class="mi-scope">${TELESCOPE_SVG}</div>`);
+  view.append(el);
+  // a wash of the open tree's colour over the empty space, which gives way as the trees arrive
+  const backdrop = view.querySelector('.mind-backdrop');
+  const glow = document.createElement('div');
+  glow.className = 'mi-glow';
+  backdrop.insertBefore(glow, backdrop.querySelector('.mind-shade'));
+  // the phrase, spelled in stars: part of the empty sky, so it comes down with it; it fades as the trees arrive
+  const WORDS_OUT = 7400;
+  const top = parseFloat(getComputedStyle(view).paddingTop) || 0;
+  backdrop.insertAdjacentHTML('beforeend', introWordsSvg(view.clientWidth, h, top));
+  const words = backdrop.querySelector('.mi-words');
+
+  const pan = { delay: 1300, duration: 1900, easing: 'cubic-bezier(0.6, 0, 0.3, 1)', fill: 'both' };
+  const arrive = { delay: WORDS_OUT + 300, duration: 1000, easing: 'ease-out', fill: 'both' }; // after the phrase has been read
+  const contents = ['.mind-head', '.mind-sky'].map((s) => view.querySelector(s)).filter(Boolean);
+  const dock = view.querySelector('.mind-dock');
+  const anims = [
+    el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 280, fill: 'both' }),
+    // set down: lowered in, a small settle
+    el.querySelector('.mi-scope').animate([
+      { transform: 'translateY(-48px) scale(0.94)', opacity: 0 },
+      { transform: 'translateY(4px) scale(1)', opacity: 1, offset: 0.72 },
+      { transform: 'none', opacity: 1 },
+    ], { delay: 260, duration: 580, easing: 'ease-out', fill: 'both' }),
+    // aimed at the sky
+    el.querySelector('.mi-tube').animate([{ transform: 'rotate(-14deg)' }, { transform: 'rotate(-34deg)' }],
+      { delay: 820, duration: 560, easing: 'ease-in-out', fill: 'both' }),
+    // the view tilts up: the forest sinks away and the empty space comes down from above
+    el.animate([{ transform: 'none' }, { transform: `translateY(${h}px)` }], pan),
+    // the band that blends the forest into the sky ends up over the bottom bar, so it fades away on the way
+    el.querySelector('.mi-band').animate([{ opacity: 1 }, { opacity: 1, offset: 0.45 }, { opacity: 0 }], { ...pan, easing: 'ease-in' }),
+    backdrop.animate([{ transform: `translateY(${-h}px)` }, { transform: 'none' }], pan),
+    // then the trees and the bottom bar fade in, and the wash of colour settles back
+    ...contents.map((s) => s.animate([{ opacity: 0 }, { opacity: 1 }], arrive)),
+    // the bottom bar glows up slowly part way, then eases the rest of the way in
+    dock.animate([
+      { opacity: 0, easing: 'ease-in-out' },
+      { opacity: 0.4, offset: 0.55, easing: 'cubic-bezier(0.3, 0, 0.2, 1)' },
+      { opacity: 1 },
+    ], { ...arrive, duration: 1700, easing: 'linear' }),
+    glow.animate([{ opacity: 1 }, { opacity: 0 }], { ...arrive, duration: 1400 }),
+    words.animate([{ opacity: 1 }, { opacity: 0 }], { delay: WORDS_OUT, duration: 1100, easing: 'ease-in-out', fill: 'both' }),
+  ];
+  const skip = () => anims.forEach((a) => a.finish());
+  const key = (e) => { e.preventDefault(); e.stopPropagation(); skip(); };
+  const stop = () => {
+    if (mindIntro?.el !== el) return;
+    mindIntro = null;
+    window.removeEventListener('keydown', key, true);
+    anims.forEach((a) => a.cancel());
+    el.remove();
+    glow.remove();
+    words.remove();
+    view.classList.remove('intro');
+    view.removeEventListener('pointerdown', skip);
+  };
+  view.classList.add('intro'); // nothing in the view takes the pointer while it plays
+  view.addEventListener('pointerdown', skip); // a click or key jumps to the end
+  window.addEventListener('keydown', key, true);
+  mindIntro = { el, anims, stop };
+  Promise.all(anims.map((a) => a.finished)).then(stop, stop);
+}
 
 async function openMindSpace() {
+  const fresh = !mindOpen;
   closeMenus();
-  if (!mindOpen) mindReturnId = state.activeId || (todayOpen ? TODAY : null) || (groveOpen ? groveReturnId : null) || (todoOpen ? todoReturnId : null) || (questOpen ? questReturnId : null) || plantReturnId;
-  closeToday();
+  if (!mindOpen) mindReturnId = state.activeId || (vaultOpen ? HOME : null) || (groveOpen ? groveReturnId : null) || (todoOpen ? todoReturnId : null) || (questOpen ? questReturnId : null) || (rookeryOpen ? rookeryReturnId : null) || plantReturnId;
   closeTodoView();
   closeQuests();
+  closeRookery();
+  closeVault();
   groveOpen = false;
   $('#project').classList.remove('grove-mode');
   $('#grovePanel').hidden = true;
@@ -3352,12 +3979,12 @@ async function openMindSpace() {
   history.replaceState(null, '', '#mind');
   $('#empty').hidden = true;
   $('#project').hidden = true;
-  $('#trail').hidden = true;
   $('#mindView').hidden = false;
-  $('#plantBtn').setAttribute('aria-pressed', 'false');
   document.title = 'Mind Space · Grove';
   renderTabs();
   layoutMind();
+  const intro = fresh && takeIntro(MIND_INTRO);
+  if (intro) playMindIntro(); // the trees load while it plays
   if (!mind.loaded) {
     try {
       mind.loading ||= api.trees();
@@ -3376,14 +4003,18 @@ async function openMindSpace() {
     }
     if (!mindOpen) return; // left while it was loading
   }
+  if (intro && mind.trees.length) mind.openId = mind.trees[0].id; // the intro always lands on the first tree, in its colour
   renderMind();
   $('#mindView').getAnimations({ subtree: true }).forEach((a) => { if (a.transitionProperty === 'transform') a.finish(); }); // start in place
 }
 
-// hide the view without going anywhere (setActive / openToday / ... do the going)
+// hide the view without going anywhere (setActive / openVault / ... do the going)
 function closeMindSpace() {
   if (!mindOpen) return;
+  mindIntro?.stop();
   cancelMindDrag();
+  mind.pinch = null;
+  mindTouches.clear();
   finishThought(true);
   closeMindForm();
   mindOpen = false;
@@ -3394,7 +4025,7 @@ function closeMindSpace() {
 }
 
 function leaveMindSpace() {
-  if (mindReturnId === TODAY) { openToday(); return; }
+  if (mindReturnId === HOME) { openVault(); return; }
   const back = state.projects.find((p) => p.id === mindReturnId && !p.archived) || liveProjects()[0];
   setActive(back ? back.id : null);
 }
@@ -3526,7 +4157,8 @@ function renderMind() {
   if (!mindOpen) return;
   const t = mindTree();
   tintMind(t?.color || MIND_COLORS[0]);
-  $('#mindNewBtn').hidden = !mind.trees.length;
+  $('#mindView').classList.toggle('view-only', mindReadOnly());
+  $('#mindNewBtn').hidden = !mind.trees.length || mindReadOnly();
   $('#mindDock').classList.toggle('off', !t);
   renderMindNames();
   renderMindGhosts();
@@ -3536,11 +4168,12 @@ function renderMind() {
 
 function renderMindNames() {
   if (reorder) return; // mid-drag: the drop re-renders
+  const edit = !mindReadOnly();
   $('#mindTrack').innerHTML = mind.trees.map((t) => {
     const on = t.id === mind.openId;
     return `<span class="mind-item${on ? ' on' : ''}${t.name.length > 28 ? ' long' : ''}" style="--mind:${esc(t.color)}">
-      <button type="button" class="mind-name" data-tree="${esc(t.id)}" ${on ? 'aria-current="true"' : ''} title="${on ? 'Rename or recolour' : `Travel to ${esc(t.name)}`}">${esc(t.name)}</button>
-      ${on ? `<button type="button" class="icon-btn mind-edit" data-edit-tree title="Rename or recolour" aria-label="Rename or recolour ${esc(t.name)}">${PEN_SVG}</button>` : ''}
+      <button type="button" class="mind-name" data-tree="${esc(t.id)}" ${on ? 'aria-current="true"' : ''} title="${on ? (edit ? 'Rename or recolour' : esc(t.name)) : `Travel to ${esc(t.name)}`}">${esc(t.name)}</button>
+      ${on && edit ? `<button type="button" class="icon-btn mind-edit" data-edit-tree title="Rename or recolour" aria-label="Rename or recolour ${esc(t.name)}">${PEN_SVG}</button>` : ''}
     </span>`;
   }).join('');
   centerMindName();
@@ -3639,11 +4272,12 @@ const measureThought = (el) => mind.sizes.set(el.dataset.node, { w: el.offsetWid
 function renderMindEmpty() {
   const t = mindTree(), el = $('#mindEmpty');
   el.hidden = !!t?.nodes.length || !!mind.form;
+  const phone = mindReadOnly();
   el.innerHTML = t
-    ? '<p>Drag a shape up from below, or double-click the sky, to start this tree.</p>'
+    ? (phone ? '<p>This tree has no shapes yet. Grow it on your Mac.</p>' : '<p>Drag a shape up from below, or double-click the sky, to start this tree.</p>')
     : mind.loaded
       ? `<h1>Mind Space</h1><p>A quiet sky for your thoughts. Each tree is its own constellation: name one, give it a colour, then place your thoughts and link them up.</p>
-         <button type="button" class="btn btn-gold" data-new-tree>＋ Your first tree</button>`
+         ${phone ? '<p>Plant your first tree on your Mac.</p>' : '<button type="button" class="btn btn-gold" data-new-tree>＋ Your first tree</button>'}`
       : '<h1>Mind Space</h1><p>Your sky couldn’t be loaded. If Grove was just updated, stop the server, start it again and refresh this page.</p>';
 }
 
@@ -3763,8 +4397,7 @@ function hoverMind(id) {
 // Every link has a direction; this turns it around
 function turnLink(key) {
   const t = mindTree(), l = t?.links.find((x) => linkKey(x) === key);
-  if (!l) return;
-  rememberTree(t);
+  if (!l || mindReadOnly()) return;
   l.to = dirOf(l) === l.b ? l.a : l.b;
   drawMindLinks();
   saveTree(t.id);
@@ -3800,7 +4433,7 @@ function skyPoint(e, raw = false) {
 
 function zoomMind(e, factor) {
   const v = mindView(), p = skyPoint(e, true);
-  const k = clamp(v.k * factor, ...MIND_ZOOM);
+  const k = clamp(v.k * factor, ...zoomRange());
   setMindView({ x: p.x - (p.x - v.x) * (k / v.k), y: p.y - (p.y - v.y) * (k / v.k), k });
 }
 
@@ -3812,7 +4445,7 @@ function fitMind() {
   const size = (n) => mind.sizes.get(n.id) || { w: 0, h: 0 };
   const x0 = Math.min(...nodes.map((n) => n.x - size(n).w / 2)), x1 = Math.max(...nodes.map((n) => n.x + size(n).w / 2));
   const y0 = Math.min(...nodes.map((n) => n.y - size(n).h / 2)), y1 = Math.max(...nodes.map((n) => n.y + size(n).h / 2));
-  const k = clamp(Math.min((sky.clientWidth - pad * 2) / (x1 - x0), (sky.clientHeight - pad * 2) / (y1 - y0), 1), ...MIND_ZOOM);
+  const k = clamp(Math.min((sky.clientWidth - pad * 2) / (x1 - x0), (sky.clientHeight - pad * 2) / (y1 - y0), 1), ...zoomRange());
   setMindView({ x: -((x0 + x1) / 2) * k, y: -((y0 + y1) / 2) * k, k, auto: true });
 }
 
@@ -3877,27 +4510,35 @@ function wheelMindNames(e) {
   mindWheel.stepped = t;
 }
 
+// On a phone (view-only) a finger slides the names along to look through them; the open tree stays the
+// same until you tap a name. mindSwipe = { pointer, sx, base, moved }; `ate` swallows the click after a slide.
+const mindSwipe = { on: null, ate: false };
+function startNameSwipe(e) {
+  if (!mindReadOnly() || e.pointerType !== 'touch' || mindSwipe.on) return;
+  const track = $('#mindTrack');
+  mindSwipe.on = { pointer: e.pointerId, sx: e.clientX, base: new DOMMatrix(getComputedStyle(track).transform).m41, moved: false };
+  mindSwipe.ate = false;
+}
+function moveNameSwipe(e) {
+  const s = mindSwipe.on;
+  if (!s || e.pointerId !== s.pointer) return;
+  const dx = e.clientX - s.sx;
+  if (!s.moved && Math.abs(dx) < 6) return;
+  s.moved = true;
+  const track = $('#mindTrack'), half = $('#mindNames').clientWidth / 2;
+  track.style.transition = 'none';
+  // the first and last names can come as far as the middle, no further
+  track.style.transform = `translateX(${Math.round(clamp(s.base + dx, half - track.scrollWidth, half))}px)`;
+}
+function endNameSwipe(e) {
+  const s = mindSwipe.on;
+  if (!s || e.pointerId !== s.pointer) return;
+  mindSwipe.on = null;
+  $('#mindTrack').style.transition = '';
+  mindSwipe.ate = s.moved;
+}
+
 // ---- changing and saving a tree ----
-const treeSnapshot = (t) => JSON.stringify({ nodes: t.nodes, links: t.links });
-
-// Keep how the tree was, for ⌘Z
-function rememberTree(t, before = treeSnapshot(t)) {
-  const stack = mind.undo.get(t.id) || [];
-  stack.push(before);
-  if (stack.length > MIND_UNDOS) stack.shift();
-  mind.undo.set(t.id, stack);
-}
-
-function undoMind() {
-  const t = mindTree();
-  const before = t && mind.undo.get(t.id)?.pop();
-  if (!before) { if (t) toast('Nothing to undo in this tree.'); return; }
-  Object.assign(t, JSON.parse(before));
-  mind.sel = null;
-  renderThoughts();
-  saveTree(t.id);
-}
-
 // Save a tree as it is when its turn on the queue comes (so quick changes go out together)
 function saveTree(id) {
   mind.dirty.add(id);
@@ -3929,7 +4570,6 @@ async function reloadTrees(id) {
   try { fresh = await api.trees(); } catch { return; } // keep what we have
   cancelMindDrag();
   mind.dirty.delete(id);
-  mind.undo.delete(id);
   mind.trees = fresh.map((f) => (mind.dirty.has(f.id) && mind.trees.find((t) => t.id === f.id)) || f);
   if (!mindTree()) mind.openId = mind.trees[0]?.id || null;
   if (!mindThought(mind.editing)) mind.editing = null;
@@ -3940,9 +4580,8 @@ async function reloadTrees(id) {
 // Put a new shape of the current kind in the sky and start naming it
 function addThought(x, y) {
   const t = mindTree();
-  if (!t) return;
+  if (!t || mindReadOnly()) return;
   finishThought(true);
-  rememberTree(t);
   const n = { id: crypto.randomUUID(), kind: mind.kind, name: '', x: round1(x), y: round1(y) };
   t.nodes.push(n);
   saveTree(t.id);
@@ -3964,7 +4603,7 @@ function addThoughtInView() {
 }
 
 function nameThought(id, fresh = false) {
-  if (mind.editing === id || !mindThought(id)) return;
+  if (mind.editing === id || !mindThought(id) || mindReadOnly()) return;
   finishThought(true);
   mind.editing = id;
   mind.fresh = fresh;
@@ -3981,10 +4620,16 @@ function finishThought(save) {
   mind.editing = null;
   mind.fresh = false;
   const t = mindTree(), n = mindThought(id);
-  if (n && !save && fresh) { undoMind(); return; }
+  if (n && !save && fresh) { // take back the shape just placed
+    t.nodes = t.nodes.filter((x) => x !== n);
+    t.links = t.links.filter((l) => l.a !== id && l.b !== id);
+    mind.sel = null;
+    renderThoughts();
+    saveTree(t.id);
+    return;
+  }
   const name = input ? input.value.trim().replace(/\s+/g, ' ') : '';
   if (n && save && input && name !== n.name) {
-    if (!fresh) rememberTree(t); // placing and naming a new one is a single step to undo
     n.name = name;
     saveTree(t.id);
   }
@@ -3994,20 +4639,18 @@ function finishThought(save) {
 function removeThought(id) {
   const t = mindTree(), n = mindThought(id);
   if (!n) return;
-  rememberTree(t);
   t.nodes = t.nodes.filter((x) => x !== n);
   t.links = t.links.filter((l) => l.a !== id && l.b !== id);
   mind.sel = null;
   renderThoughts();
   saveTree(t.id);
-  toast(`Let go of ${n.name ? `“${n.name.length > 40 ? n.name.slice(0, 40) + '…' : n.name}”` : `an unnamed ${kindOf(n)}`} · ⌘Z brings it back`);
+  toast(`Let go of ${n.name ? `“${n.name.length > 40 ? n.name.slice(0, 40) + '…' : n.name}”` : `an unnamed ${kindOf(n)}`}`);
 }
 
 function linkThoughts(a, b) {
   const t = mindTree();
   if (!t || a === b || !mindThought(a) || !mindThought(b)) return;
   if (t.links.some((l) => linkKey(l) === linkKey({ a, b }))) { toast('Those two are already linked.'); return; }
-  rememberTree(t);
   t.links.push({ a, b, to: b });   // every link has a direction: towards where it was dragged to
   saveTree(t.id);
 }
@@ -4015,20 +4658,20 @@ function linkThoughts(a, b) {
 function cutLink(key) {
   const t = mindTree();
   if (!t?.links.some((l) => linkKey(l) === key)) return;
-  rememberTree(t);
   t.links = t.links.filter((l) => linkKey(l) !== key);
   selectMind(null);
   saveTree(t.id);
 }
 
 function removeMindSel() {
+  if (mindReadOnly()) return;
   if (mind.sel?.node) removeThought(mind.sel.node);
   else if (mind.sel?.link) cutLink(mind.sel.link);
 }
 
 // ---- the tree form: name and colour, for a new tree or the open one ----
 function openMindForm(t = null) {
-  if (!mind.loaded) return;
+  if (!mind.loaded || mindReadOnly()) return;
   finishThought(true);
   const used = new Set(mind.trees.map((x) => x.color));
   mind.form = { id: t?.id || null, color: t?.color || MIND_COLORS.find((c) => !used.has(c)) || MIND_COLORS[0] };
@@ -4099,7 +4742,7 @@ function removeTree() {
       await api.removeTree(t.id);
       const i = mind.trees.findIndex((x) => x.id === t.id);
       mind.trees = mind.trees.filter((x) => x.id !== t.id);
-      [mind.undo, mind.views, mind.dirty].forEach((m) => m.delete(t.id));
+      [mind.views, mind.dirty].forEach((m) => m.delete(t.id));
       if (mind.openId === t.id) mind.openId = (mind.trees[i] || mind.trees[i - 1])?.id || null;
       mind.sel = null;
       closeMindForm();
@@ -4178,10 +4821,12 @@ function dropMindDrag(e) {
   const r = $('#mindSky').getBoundingClientRect();
   const inSky = e.clientX > r.left && e.clientX < r.right && e.clientY > r.top && e.clientY < r.bottom;
   if (d.kind === 'pan') {
-    if (!d.moved) selectMind(d.link ? { link: d.link } : null); // a plain click
+    if (d.moved) return;
+    if (mindReadOnly()) hoverMind(d.node && d.node !== mind.hover ? d.node : null); // a tap shows (or hides) its directions
+    else selectMind(d.link ? { link: d.link } : null); // a plain click
   } else if (d.kind === 'node') {
     const t = mindTree();
-    if (d.moved && mindThought(d.node)) { rememberTree(t, d.before); saveTree(t.id); }
+    if (d.moved && mindThought(d.node)) saveTree(t.id);
   } else if (d.kind === 'link') {
     if (!d.moved) toast('Drag the star onto another shape to link them.');
     else if (d.over) linkThoughts(d.node, d.over);
@@ -4206,6 +4851,41 @@ function cancelMindDrag() {
   else drawMindLinks();
 }
 
+// ---- pinching (two fingers on a touch screen): zoom around the fingers, and pan as they move ----
+// mind.pinch = { dist, k, wx, wy }: how far apart the fingers started, the zoom then, and the sky point
+// between them, which stays between them.
+function pinchSpread() {
+  const [p, q] = [...mindTouches.values()];
+  const r = $('#mindSky').getBoundingClientRect();
+  return {
+    dist: Math.max(1, Math.hypot(q.x - p.x, q.y - p.y)),
+    mx: (p.x + q.x) / 2 - r.left - r.width / 2, my: (p.y + q.y) / 2 - r.top - r.height / 2,
+  };
+}
+
+function startPinch() {
+  const { dist, mx, my } = pinchSpread(), v = mindView();
+  mind.pinch = { dist, k: v.k, wx: (mx - v.x) / v.k, wy: (my - v.y) / v.k };
+  hoverMind(null);
+}
+
+// true when the move belonged to a pinch
+function movePinch(e) {
+  if (!mindTouches.has(e.pointerId)) return false;
+  mindTouches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  const p = mind.pinch;
+  if (!p || mindTouches.size < 2) return false;
+  const { dist, mx, my } = pinchSpread();
+  const k = clamp(p.k * (dist / p.dist), ...zoomRange());
+  setMindView({ x: mx - p.wx * k, y: my - p.wy * k, k });
+  return true;
+}
+
+// A finger lifted: the pinch ends when the last one does (one left behind doesn't start a pan)
+function liftTouch(e) {
+  if (mindTouches.delete(e.pointerId) && !mindTouches.size) mind.pinch = null;
+}
+
 function wireMind() {
   const sky = $('#mindSky'), names = $('#mindNames');
   $('#mindCut').innerHTML = X_SVG;
@@ -4215,15 +4895,25 @@ function wireMind() {
 
   // the names along the top
   names.addEventListener('wheel', wheelMindNames, { passive: false });
+  // on a phone, a finger slides through the names (a tap then opens one)
+  names.addEventListener('pointerdown', startNameSwipe);
+  window.addEventListener('pointermove', moveNameSwipe);
+  window.addEventListener('pointerup', endNameSwipe);
+  window.addEventListener('pointercancel', endNameSwipe);
   // hold a name, then drag it left or right to reorder the trees (a quick click still travels)
   names.addEventListener('pointerdown', (e) => {
     const item = e.target.closest('.mind-name')?.closest('.mind-item');
-    if (!item || mind.trees.length < 2) return;
+    if (!item || mind.trees.length < 2 || mindReadOnly()) return;
     const id = item.querySelector('[data-tree]').dataset.tree;
     armHold(e, item, () => [...$('#mindTrack').children], (to) => dropTree(id, to), null, true);
   });
   names.addEventListener('click', (e) => {
     const id = e.target.closest('[data-tree]')?.dataset.tree;
+    if (mindReadOnly()) {
+      if (mindSwipe.ate) { mindSwipe.ate = false; return; } // the end of a slide, not a tap
+      if (id === mind.openId) centerMindName(); else if (id) openTree(id);
+      return;
+    }
     if (e.target.closest('[data-edit-tree]') || (id && id === mind.openId)) {
       if (mind.form) closeMindForm(); else openMindForm(mindTree());
     } else if (id) { closeMindForm(); openTree(id); }
@@ -4252,31 +4942,40 @@ function wireMind() {
 
   // pressing on the sky, a link, a shape or one of its stars
   sky.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'touch' && mindTree()) {
+      mindTouches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (mindTouches.size === 2) { clearMindDrag(); startPinch(); return; } // a second finger: pinch instead
+      if (mind.pinch) return;
+    }
     if (e.button !== 0 || mind.drag || !mindTree() || e.target.closest('.mind-input, .mind-x, .mind-linkbar')) return;
     const node = e.target.closest('[data-node]')?.dataset.node;
     const port = e.target.closest('.mind-port');
     const link = e.target.closest('[data-link]')?.dataset.link;
     finishThought(true);
     closeMindForm();
-    if (node && port) {
+    if (mindReadOnly()) { // view-only: everything pans; a tap on a shape shows its directions
+      const { x, y } = mindView();
+      startMindDrag(e, { kind: 'pan', node, x, y });
+    } else if (node && port) {
       e.preventDefault();
       selectMind({ node });
       startMindDrag(e, { kind: 'link', node, at: skyPoint(e), over: null });
     } else if (mindThought(node)) {
       selectMind({ node });
       const { x, y } = mindThought(node);
-      startMindDrag(e, { kind: 'node', node, x, y, before: treeSnapshot(mindTree()) });
+      startMindDrag(e, { kind: 'node', node, x, y });
     } else {
       const { x, y } = mindView();
       startMindDrag(e, { kind: 'pan', link, x, y });
     }
   });
   // hovering a shape sends light out along its directions (not while linking, panning or placing a shape)
+  // (view-only has no hover: a tap does it, see dropMindDrag)
   sky.addEventListener('pointerover', (e) => {
-    if (mind.drag && mind.drag.kind !== 'node') return;
+    if ((mind.drag && mind.drag.kind !== 'node') || mindReadOnly()) return;
     hoverMind(e.target.closest('[data-node]')?.dataset.node || null);
   });
-  sky.addEventListener('pointerleave', () => hoverMind(null));
+  sky.addEventListener('pointerleave', () => { if (!mindReadOnly()) hoverMind(null); });
   renderMindSeeds();
   $('#mindSeeds').addEventListener('pointerdown', (e) => {
     const seed = e.target.closest('[data-seed]')?.dataset.seed;
@@ -4286,9 +4985,19 @@ function wireMind() {
     const seed = e.target.closest('[data-seed]')?.dataset.seed;
     if (seed && !e.detail) { setMindKind(seed); addThoughtInView(); } // from the keyboard
   });
-  window.addEventListener('pointermove', moveMindDrag);
-  window.addEventListener('pointerup', dropMindDrag);
-  window.addEventListener('pointercancel', cancelMindDrag);
+  window.addEventListener('pointermove', (e) => { if (!movePinch(e)) moveMindDrag(e); });
+  window.addEventListener('pointerup', (e) => { liftTouch(e); dropMindDrag(e); });
+  window.addEventListener('pointercancel', (e) => { liftTouch(e); cancelMindDrag(); });
+  // a phone turned into view-only (or back), e.g. a tablet with a mouse plugged in
+  PHONE.addEventListener('change', () => {
+    if (!mindOpen) return;
+    cancelMindDrag();
+    finishThought(true);
+    closeMindForm();
+    mind.sel = null;
+    mind.hover = null;
+    renderMind();
+  });
 
   sky.addEventListener('click', (e) => {
     if (e.target.closest('[data-new-tree]')) openMindForm();
@@ -4297,7 +5006,7 @@ function wireMind() {
     else if (e.target.closest('.mind-turn') && mind.sel?.link) turnLink(mind.sel.link);
   });
   sky.addEventListener('dblclick', (e) => {
-    if (!mindTree() || e.target.closest('.mind-input, .mind-port, .mind-x, .mind-linkbar, [data-link]')) return;
+    if (!mindTree() || mindReadOnly() || e.target.closest('.mind-input, .mind-port, .mind-x, .mind-linkbar, [data-link]')) return;
     e.preventDefault();
     const node = e.target.closest('[data-node]')?.dataset.node;
     if (node) nameThought(node);
@@ -4330,12 +5039,14 @@ function wireMind() {
     if (e.target.matches('.mind-input') && !mind.rendering && e.target.isConnected) finishThought(true);
   });
 
-  // ⌘Z undo · Delete removes · Enter renames · A turns a link's direction · ← → travel
+  // Delete removes · Enter renames · A turns a link's direction · ← → travel
   window.addEventListener('keydown', (e) => {
     if (!mindOpen || mind.drag || mind.form || e.target.matches?.('input, textarea') || document.querySelector('dialog[open]')) return;
-    const mod = e.metaKey || e.ctrlKey;
-    if (mod && !e.shiftKey && e.key.toLowerCase() === 'z') { e.preventDefault(); undoMind(); return; }
-    if (mod || e.altKey) return;
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (mindReadOnly()) { // only travelling
+      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); travelMind(e.key === 'ArrowRight' ? 1 : -1); }
+      return;
+    }
     if ((e.key === 'Delete' || e.key === 'Backspace') && mind.sel) { e.preventDefault(); removeMindSel(); }
     else if (e.key === 'Enter' && mind.sel?.node && !e.target.closest?.('button')) { e.preventDefault(); nameThought(mind.sel.node); }
     else if (e.key.toLowerCase() === 'a' && mind.sel?.link) { e.preventDefault(); turnLink(mind.sel.link); }
@@ -4714,8 +5425,9 @@ function wire() {
   });
   $('#spendCount').addEventListener('change', () => { $('#spendCount').blur(); renderSpend(); });
   wireQuests();
-  wireToday();
+  wireRookery();
   wireMind();
+  wireVault();
   // todos: the wooden sign opens the list; tick, untick, remove, add
   $('#todoBtn').addEventListener('click', () => (todoOpen ? leaveTodos() : openTodoView()));
   $('#todoForm').addEventListener('submit', (e) => { e.preventDefault(); addTodo(); });
@@ -4767,7 +5479,6 @@ function wire() {
   $('#todoView').addEventListener('focusout', (e) => {
     if (e.target.matches('.todo-edit-input') && e.target.isConnected) finishTodoEdit(true);
   });
-  $('#plantBtn').addEventListener('click', openPlantView);
   $('#plantBack').addEventListener('click', leavePlantView);
   $('#emptyForm').addEventListener('submit', (e) => { e.preventDefault(); plant($('#emptyName')); });
   $('.kind-cards').addEventListener('click', (e) => {
@@ -4783,10 +5494,11 @@ function wire() {
   $('#sheetForm').addEventListener('keydown', onSheetKeydown);
   $('#sheetForm').addEventListener('input', () => { setSheetError(''); updateSheetTotal(); });
   $('#sheetAddRow').addEventListener('click', () => addRow());
-  $('#sheetSplit').addEventListener('click', splitEvenly);
   $('#sheetDelete').addEventListener('click', deleteRoutine);
   dlg.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => dlg.close()));
   $('#sheetRows').addEventListener('click', (e) => {
+    const pick = e.target.closest('[data-te-size]');
+    if (pick) { pickRowSize(pick); return; }
     const row = e.target.closest('.te-remove')?.closest('.te-row');
     if (!row) return;
     if ($('#sheetRows').children.length > 1) row.remove();
@@ -4820,7 +5532,7 @@ function wire() {
       return;
     }
     const row = e.target.closest('.leg');
-    if (!row || e.target.closest('.leg-add, .leg-moves')) return; // ＋ and ↑/↓ are handled on click
+    if (!row || e.target.closest('.leg-add')) return; // ＋ is handled on click
     const bar = e.target.closest('.leg-bar');
     const stage = p.stages.find((s) => s.id === row.dataset.stage);
     // anywhere but a hand-filled bar: a click picks the stage (see the click handler), a hold drags it
@@ -4855,7 +5567,7 @@ function wire() {
     // clicking a stage row picks it (and opens/closes its tasks); archived journeys can be browsed this way.
     // A hand-filled bar is filled by pressing / dragging it instead (pointerdown above).
     const row = e.target.closest('.leg');
-    if (row && !e.target.closest('.leg-add, .leg-moves')) {
+    if (row && !e.target.closest('.leg-add')) {
       const stage = p.stages.find((s) => s.id === row.dataset.stage);
       if (p.archived || !e.target.closest('.leg-bar') || stageHasTasks(stage)) pickStage(p, row.dataset.stage);
       return;
@@ -4866,16 +5578,11 @@ function wire() {
     if (p.archived) return;
     const add = e.target.closest('.leg-add');
     if (add) { openTaskInput(p, add.closest('.leg').dataset.stage); return; }
-    const moveStage = e.target.closest('[data-move-stage]');
-    if (moveStage) { reorderStage(moveStage.closest('.leg').dataset.stage, Number(moveStage.dataset.moveStage)); return; }
-    if (e.target.closest('.leg-moves')) return; // the hidden gap beside a first/last arrow
     const sid = e.target.closest('.stasks')?.dataset.stage;
     const tid = e.target.closest('.stask')?.dataset.task;
     if (!sid || !tid) return;
     const uid = e.target.closest('[data-sub]')?.dataset.sub;
-    const move = e.target.closest('[data-move]');
-    if (move) moveTask(sid, tid, uid, Number(move.dataset.move));
-    else if (e.target.closest('[data-size]')) resizeTask(sid, tid, e.shiftKey);
+    if (e.target.closest('[data-size]')) resizeTask(sid, tid, e.shiftKey);
     else if (e.target.closest('[data-edit]')) openTaskEdit(p, sid, tid, uid);
     else if (e.target.closest('[data-add-sub]')) openSubInput(p, sid, tid);
     else if (e.target.closest('[data-remove-sub]')) removeSubtask(sid, tid, uid);
@@ -4910,7 +5617,6 @@ function wire() {
     if (e.target.dataset.for) addingSubFor = null; else addingTaskFor = null;
     renderLegs(active());
   });
-  $('.scroll-cue').addEventListener('click', (e) => { e.preventDefault(); $('#trail').scrollIntoView({ behavior: 'smooth' }); });
   $('#renameBtn').addEventListener('click', startRename);
   $('#pname').addEventListener('dblclick', startRename);
   $('#deleteBtn').addEventListener('click', deleteProject);
@@ -4963,11 +5669,12 @@ function wire() {
     closeMenus();
     // Escape in the plant view goes back to the tracker you came from (the dialog handles its own Escape)
     if (menuOpen || $('#sheet').open || $('#spendSheet').open || $('#journal').open) return;
-    if (todayOpen) return; // Today is home: Esc only clears the quick-add box (its own handler)
     if (groveOpen) leaveGrove();
     else if (todoOpen) leaveTodos();
     else if (questOpen) leaveQuests();
+    else if (rookeryOpen) leaveRookery();
     else if (mindOpen) escMind();
+    else if (vaultOpen) escVault();
     else if (!active()) leavePlantView();
   });
 
@@ -4985,18 +5692,20 @@ function wire() {
   });
 
   // keep relative times fresh
+  let dayShown = todayKey();
   setInterval(() => {
-    if (active()) { renderLog(active()); if (active().bonusBy) renderTasks(active()); } else if (groveOpen) renderGroveTrail(); else if (todoOpen && !todoEditing) renderTodos();
-    else if (questOpen && !questEditing) renderQuests(); // the day counts go up at midnight
-    // the day turns over (Today's plan and routines)
-    if (todayOpen || state.plan.date !== todayKey()) renderTabs();
+    if (!active() && todoOpen && !todoEditing) renderTodos();
+    else if (!active() && questOpen && !questEditing) renderQuests(); // the day counts go up at midnight
+    // the day turns over (routines, and a new week for the Tree Vault's chimes)
+    if (dayShown !== todayKey()) { dayShown = todayKey(); renderTabs(); }
   }, 60000);
   window.addEventListener('hashchange', () => {
     const id = location.hash.slice(1);
-    if (id === TODAY || !id) { if (!todayOpen) openToday(); return; }
-    if (id === 'grove') { if (!groveOpen) openGrove(); return; }
+    if (id === 'vault') { if (!vaultOpen) openVault(); return; }
+    if (!id || id === 'grove') { if (!groveOpen) openGrove(); return; }
     if (id === 'todos') { if (!todoOpen) openTodoView(); return; }
     if (id === 'quest') { if (!questOpen) openQuests(); return; }
+    if (id === 'rookery') { if (!rookeryOpen) openRookery(); return; }
     if (id === 'mind') { if (!mindOpen) openMindSpace(); return; }
     if (id && id !== state.activeId && state.projects.some((p) => p.id === id)) setActive(id);
   });
@@ -5010,27 +5719,30 @@ async function init() {
   wire();
   setPlantKind('journey');
   try {
-    const [projects, grove, todos, areas, plan] = await Promise.all([api.list(), api.grove(), api.todos(), api.areas(), api.plan(todayKey())]);
+    const [projects, grove, todos, areas] = await Promise.all([api.list(), api.grove(), api.todos(), api.areas()]);
     state.projects = projects;
     state.grove = grove;
     state.todos = todos;
     state.areas = areas;
-    state.plan = plan;
   } catch (e) {
     toast(`Couldn't load trackers: ${e.message}`);
   }
   // on its own, so a server that hasn't been restarted since Quest was added still loads the rest
   try { state.quests = await api.quests(); }
   catch (e) { toast(`Couldn't load your quests:${e.message}. Try restarting Grove.`); }
+  // the same for the Rookery's letters
+  try { state.letters = await api.letters(); }
+  catch (e) { toast(`Couldn't reach the Rookery: ${e.message}. Try restarting Grove.`); }
   await refreshTemplates();
   const fromHash = location.hash.slice(1);
-  if (fromHash === 'grove') { openGrove(); return; }
+  if (fromHash === 'vault') { openVault(); return; }
   if (fromHash === 'todos') { openTodoView(); return; }
   if (fromHash === 'quest') { openQuests(); return; }
+  if (fromHash === 'rookery') { openRookery(); return; }
   if (fromHash === 'mind') { openMindSpace(); return; }
   const tracker = state.projects.find((p) => p.id === fromHash);
   if (tracker) { setActive(tracker.id); return; }
-  openToday(); // the home view: no hash, #today, or a tracker that's gone
+  openGrove(); // the start view: no hash, #grove, or a tracker that's gone
 }
 
 init();

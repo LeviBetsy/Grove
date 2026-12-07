@@ -17,14 +17,12 @@ Your notebook pages live separately in `data/journal.json`, and your Mind Space 
 
 ## Using it
 
-- Click **＋ Plant** in the top bar (or start from the welcome screen), pick **Journey** or
-  **Routine**, type a name and plant it. Both open an editor (see below). **← Back** or Esc
-  returns to the tracker you were on. (A simple goal is just a journey with one stage at 100%.)
+- Choose **Journeys → ＋ New journey** or **Routines → ＋ New routine** (or start from the welcome
+  screen). Both open an editor (see below). **← Back** or Esc returns to where you were. (A simple goal is just a journey with one stage at 100%.)
 - Fill a journey's selected stage by **dragging** its bar or with the **← →** keys (Shift for 5).
 - Older plain projects (from before journeys took over) are turned into a one-stage journey the
   next time the server starts, keeping their history. The untouched file is kept as
   `data/projects.json.before-journeys.bak`.
-- Scroll down for the **Trail log**: every change, newest first.
 - The forest has weather: every 10 minutes there's a 20% chance of a 10-minute shower (never two
   in a row), day or night. The sky greys a little while it rains. It's just for looks.
 - Click the pencil (or double-click the title) to rename; use the bin icon to delete.
@@ -39,38 +37,10 @@ Your notebook pages live separately in `data/journal.json`, and your Mind Space 
   crosses the sky and sets on the right, then the moon follows with the stars and fireflies. It
   runs off the clock, so a reload shows the same time of day.
 
-## Today (one place to decide what to do next)
-
-Grove opens on **Today** (or open `#today`, or click the first wooden sign, **Today**). It gathers
-everything open into three lanes, so you don't have to visit each tab to decide what's next:
-
-- **Routines**: each routine with today's day. **Start** it, or tick its open tasks right there.
-- **Journeys**: one row per journey, with how full it is and the stage it's on. Click it to open the
-  journey and do the work there.
-- **Todos**: your open todos, with a box at the bottom to add one quickly (worth 5%).
-
-Click a thing's name to open it in its own view. Click **☆** to pin it into **today's plan**, the paper
-strip at the top. The plan is kept per day, in pin order, and the number on the Today sign is how
-many planned things are still open. Done things stay in the strip, faded. Click ★ to unpin one. Pins
-for things that are gone (a removed todo, or a Clearing area) just stop showing.
-
-Above the plan, a green **Quests** strip reminds you of the one or two quests you've picked (see
-**Quest** below). It shows just their names. Hover one to read its description, or click it to open
-Quest. The strip is hidden when nothing is picked.
-
-**The day planner** is the column of half hours on the right, like a one-day calendar. Drag any row
-(from the plan strip or a lane) onto a half-hour slot to put it there, and drag it again to schedule it
-at more times (Thesis at 3 PM and 3:30 PM for a full hour). Every block takes 30 minutes; things that
-share a slot sit side by side. Drag a block to another slot to move just that block, hover it and click
-**✕** to take just that block off the timeline, or drop it back on the plan strip. Putting something on
-the timeline also pins it, and unpinning takes all its blocks off. Rows on the timeline show their first
-time as a 🕯 tag, with `+1` and so on for the others. A red line marks now. Days planned before the
-switch to half hours keep their blocks at the top of each hour.
-
-Not today? Hover a row and click **✕** to clear it off the board. It's only gone for today: tomorrow
-the board starts full again. If you clear something by mistake, **↺ Bring back** at the bottom of
-that lane puts it back. Clearing a thing doesn't unpin it. Plans, cleared things and the timeline are
-saved as `plans`, `hidden` and `slots` in `data/projects.json`, one entry per day.
+Grove opens on the **Grove** view, your master bar and tokens (also the Grove logo, or `#grove`). The
+**Tree Vault** week planner is a click away in the top bar (see **Tree Vault** below). There used to be a
+**Today** board as well; it has been removed. Its old plans are still in `data/projects.json` as
+`plans`, `hidden` and `slots`, but nothing reads them any more.
 
 ## Todos (one list that's always there)
 
@@ -87,17 +57,17 @@ deleted. The number on the sign is how many things are left to do.
   name and pick a new worth (0–20%). Enter or clicking away saves, Esc cancels. Changing a ticked
   todo's worth moves the Grove bar too.
 - Hold an open todo for a moment, then drag it up or down the list and let go (Esc puts it back).
-  The order is saved, and Today's Todos lane follows it. The Archive stays newest first.
+  The order is saved, and the Tree Vault's ledger follows it. The Archive stays newest first.
 - Hover an open todo and click **×** to remove it. Ticked todos can't be removed: untick one first.
-- Ticked todos show in the Grove's Trail log. Esc or the sign again takes you back to the tracker you
+- Esc or the sign again takes you back to the tracker you
   were on.
 - Todos are saved as `todos` in `data/projects.json`.
 
 ## The Clearing (removed)
 
 There used to be a **Clearing** view for life areas you tended every few days. It has been removed.
-The tends you made are still saved as `areas` in `data/projects.json`, still count in the Grove bar
-and still show in the Grove's Trail log, but they can't be changed and no new ones can be added.
+The tends you made are still saved as `areas` in `data/projects.json`, still count in the Grove bar,
+but they can't be changed and no new ones can be added.
 
 ## Quest (one or two things to fulfill in yourself)
 
@@ -107,7 +77,7 @@ and fulfill. You're on just one or two at a time.
 - **Add a quest**: a name (up to 60 characters) and, if you like, a longer description (up to 1,000
   characters, line breaks kept). Enter in the name box or Cmd/Ctrl+Enter in either box adds it.
 - **Hover** a quest's name to read its description.
-- **Pick** one or two. They move to the cards at the top and to the **Quests** strip on Today, and
+- **Pick** one or two. They move to the cards at the top and to the top of the Tree Vault, and
   stay picked day after day until you click **Put down**. To pick a third, put one down first.
 - **Days picked.** Every quest shows how many days it's been picked. The day you pick it is day 1, and
   the day you put it down counts too. If you pick it again later, the count carries on from where it
@@ -119,11 +89,31 @@ and fulfill. You're on just one or two at a time.
   `{ id, name, desc, createdAt, stints: [{ from, to }] }`. Each stint is a stretch of local days
   (`YYYY-MM-DD`), and `to` is `null` while the quest is picked.
 
+## The Rookery (job applications)
+
+**Rookery** in the top bar (or `#rookery`) is a raven's roost for the job hunt. Every application you send
+is a sealed letter a raven carries to a keep (the company) for a post (the position).
+
+- **Send a raven**: the company and the position (both needed, up to 60 characters each) and, if you like,
+  a note (up to 280 characters). The date is logged for you when you send it.
+- Every letter adds **5%** to the Grove bar. The header shows how many you've sent and how much they've
+  gathered so far. The count also shows on the top-bar button.
+- Letters are listed newest first. Hover one and click **×** to take it back (a mistake); its 5% leaves
+  the Grove.
+- Saved as `letters` in `data/projects.json`: `{ id, company, position, note, worth, sentAt }`. Each letter
+  keeps the worth it was sent with, so changing the rate later won't change old letters.
+
 ## Mind Space (a night sky for your thoughts)
 
 **Mind Space** in the top bar (or `#mind`) is for organizing your thoughts. It's separate from
-everything else: nothing in it shows up on Today, and it doesn't add to the Grove. Each **tree** is a
+everything else: nothing in it shows up in the Tree Vault, and it doesn't add to the Grove. Each **tree** is a
 constellation with its own name and colour, made of named shapes joined by glowing links.
+
+The first time you open it in a browser tab, a telescope is set down on a hill in the night forest and
+the view tilts up to an empty sky glowing in your first tree's colour (the intro always opens your first tree). Stars spell out *"You are the thoughts
+and emotions that you choose not the ones that lead you"* as constellations, then the phrase fades and the trees and the bottom bar
+fade in. It plays once per tab (a reload doesn't replay it; a new tab does). Click or press
+any key to skip it. It doesn't play if your system asks for reduced motion.
 
 There are eight shapes, and hovering over one (in the bottom bar or in the sky) shows what it stands for:
 **rectangle = Trigger**, **triangle = Emotion**, **oval = Thought**, **octagon = Counterthought**,
@@ -150,10 +140,16 @@ The outlines of Counterthoughts and Counteractions are always brighter than the 
   the click will set. Hover a shape to see its directions: every link coming into or going out of it
   gets a lit chevron arrow in its middle, pointing the way it goes.
 - **Remove:** hover a shape and click **✕**, or select it and press Delete. Its links go too. To cut a
-  link, click it, then click its **✕** or press Delete. **⌘Z** undoes changes to shapes and links
-  (not a tree's name or colour) until you refresh the page.
+  link, click it, then click its **✕** or press Delete. There is no undo, so removing is for good.
 - **Look around:** drag open sky or scroll with two fingers to pan. Pinch, or hold ⌘ or Ctrl while
   scrolling, to zoom. **Fit** brings the whole tree into view.
+- **On a phone** (any touch screen without a mouse), the Mind Space is **view-only**. The tree names
+  at the top are smaller. Swipe them left or right to look through your trees, then tap one to open it
+  (tapping the open one slides the names back to it). Drag the sky with one finger to pan, pinch to zoom, and tap a shape to show (or hide)
+  its directions. The whole bottom bar (Fit included), ＋ New tree, ✎, stars, ✕ and the link buttons are
+  hidden, and so are the far-off trees at the sides, so only the open tree shows. Double-clicks and keys
+  change nothing, so nothing is saved from the phone. A tree opens
+  fitted to the screen (a phone can zoom out further than the Mac to make it fit).
 - Everything saves as you go. If Grove can't be reached, it keeps trying while the page is open. If a
   tree was changed in another window, Grove loads the newer version and asks you to make your change again.
 - Trees are saved in `data/mindspace.json`, up to 60 trees of 300 shapes each:
@@ -163,24 +159,71 @@ The outlines of Counterthoughts and Counteractions are always brighter than the 
   `count` is left over from a removed counter: the app ignores it but keeps saved values. `kind` is `trigger`, `emotion`, `thought`, `counterthought`, `action`, `counteraction`, `need` or `consequence` (missing = `trigger`). `x, y` is the middle of the
   shape's box, in pixels from the middle of the sky.
 
+## Tree Vault (your week's non-negotiables)
+
+Open the **Tree Vault** from the top bar (or `#vault`). It's the inside of an
+old tree where an owl keeps the ledger of your time. For now it's a week planner for the things you won't
+move, Sunday to Saturday. Views you open from it (Grove, Todos, Quest, Mind Space, New journey) come back to it
+on Esc.
+
+The first time it opens in a browser tab you arrive at it through the forest: a huge tree whose top is lost
+above, with a round door at its foot signed *Tree Vault*. Three knocks, the door swings in on the dark, and you
+go through into the vault. Like the Mind Space's intro it plays once per tab, a click or any key skips it, and it
+doesn't play if your system asks for reduced motion.
+
+The vault:
+
+- **The ledger** on the left lists your meals (Lunch and Dinner, in blue), routines, journeys and open todos. Drag a name onto a day to
+  block out an hour from the quarter hour you drop it on.
+- **Stretch** a block by dragging its bottom edge (15-minute steps, at least 15 minutes). **Move** it by
+  dragging it to another time or day; it keeps its length. Take it off with its ✕, or by dropping it back
+  on the ledger. Blocks that overlap sit side by side.
+- **Your picked quests** sit in the middle of the header, so they're in sight while you plan. Hover one to
+  read its description, or click it to open Quest.
+- Each real week is planned separately. Use **‹ ›** to move between weeks and **This week** to come back.
+- **See one day on its own** by clicking its date. The day fills the whole board; click the date again (or press
+  Esc) to zoom back out to the week. While you're on one day, **‹ ›** move a day at a time and **Today** jumps to today.
+- **The night is off-limits, every day:** 11 PM to 7 AM is shaded dark. Nothing can be
+  dropped there or stretched into it. A block dropped on the night lands at the nearest edge (7 AM, or
+  ending at 11 PM), and a stretch stops at 11 PM.
+- **Every block stays editable.** You can move, stretch or take off any block, even one whose time has passed,
+  and book things in the past.
+- **It's only a plan.** There's nothing to report and nothing rings: no Start or Done, no time's-up chime. Come
+  back when you want to.
+- **When something ran over**, pull the small **red handle** at the bottom right of its block down to where it
+  really ended. A red stretch hangs under it (the block's time line says "+45 min"), and pulling the handle back up
+  takes it away. Nothing else moves on its own: if the red runs into the next block, the two sit side by side so you
+  can see the clash, and you drag the later blocks down yourself. (The plain edge of a block still changes its plan.)
+- **Rest.** The free time between a day's blocks (red stretches included) shows as see-through **rest**.
+- **The Neglected bin** sits at the bottom of the ledger. Drop a block on it when you had to let it go today: it
+  leaves the board but keeps its day and time, so tomorrow you can look back at what got dropped. The bin shows today
+  and yesterday (a day on its own shows that day and the one before; another week shows its whole week). Drag a row
+  back onto a day to plan it again, or throw it out with its ✕.
+- Saved in `data/projects.json` as `vault: { "<Sunday>": [{ id, key, day, start, end, over?, binned? }] }`, where `day` is
+  0 (Sunday) to 6 and `start`/`end` are hours on the quarter hour (9.25 = 9:15, 9.5 = 9:30) between 7 and 23, up to 200
+  blocks a week. `over` is the red stretch in hours (ending by 11 PM) and `binned: true` puts a block in the bin.
+  Older files may still hold `vaultDid` from when blocks were reported on; nothing reads it now.
+
 ## Journeys (a goal split into stages)
 
 A journey is a big goal made of named stages, e.g. a thesis with *Chapter 1 · Introduction*,
-*Chapter 2 · Related work*, and so on. Each stage has its own bar and a **share** of the journey,
-and the shares must add up to **exactly 100%**: the editor won't plant or save until they do
-(**Split evenly** shares 100% across the stages for you).
+*Chapter 2 · Related work*, and so on. Each stage has its own bar and a **share** of the journey.
+You don't type the shares: in the editor you give each stage a **size**, S, M, L or XL (worth 1, 2, 3
+or 5, like stage tasks; new stages start at M), and its share is its size ÷ all the sizes, so they
+always add up to exactly 100% (all M → equal shares). Each row shows its share as you pick, and the
+bar under the stages shows the whole split. Journeys planted before sizes keep their typed shares
+until you save them in the editor, which opens them at the nearest sizes and says so.
 
 - The big potion shows the whole journey: each stage's progress weighted by its share. It can't be
   dragged; you fill the stages.
 - Click a stage to pick it, then use **← →** on that stage, or drag the stage's own bar. **↑ ↓**
   picks another stage. There's no undo button; the undo API still exists.
-- Hover a stage and use its **↑ / ↓** arrows (left of the ＋) to move it up or down the journey.
-  The order is saved; progress and shares don't change, and no Trail log entry is added.
-- **Hold and drag:** press and hold a stage row, task or smaller task for a moment, then drag it
+- **Hold and drag:** press and hold a stage row (the only way to move a stage; the order is saved,
+  progress and shares don't change), task or smaller task for a moment, then drag it
   up or down its list and let go (Esc puts it back). A quick click still picks, expands or ticks as
   usual. A hand-filled stage's bar still fills when pressed, so hold its name to move it.
 - The journeys in the **Journeys** menu move the same way: hold one, then drag it up or down. A quick
-  click still opens it. The order is saved, and Today's Journeys lane follows it (full ones last).
+  click still opens it. The order is saved, and the Tree Vault's ledger follows it.
 - **Stage tasks:** click the grey **＋** to the right of a stage's bar to add tasks to it (type a name,
   press Enter, add as many as you like; Esc closes the box). Task and smaller-task names have no
   length limit: long ones wrap onto more lines, and the box grows as you type. Once a stage has tasks, its bar fills
@@ -189,9 +232,9 @@ and the shares must add up to **exactly 100%**: the editor won't plant or save u
   task (it starts at M) rescales the others. Click a task's percentage to make it bigger, Shift-click
   to make it smaller (all M → equal shares, 3 tasks → 33.3% each). The selected
   stage's tasks show under its row, one per line; click one to tick or untick it, hover it and click
-  × to remove it, or use its **↑ / ↓** arrows to move it up or down the list (smaller tasks too).
+  × to remove it, or hold and drag it to move it up or down the list (smaller tasks too).
   Hover a task (or smaller task) and click its **✎** to rename it: Enter or clicking away saves,
-  Esc cancels. Renaming doesn't add a Trail log entry, and older entries keep the old name.
+  Esc cancels.
   The order is saved, so you can keep the next task at the top. A stage with tasks starts **collapsed** (`2/3 tasks ›`): clicking a stage selects it
   and opens its tasks, and clicking the selected stage again collapses or expands them.
 - **Smaller tasks:** hover a task and click its **＋** to split it into smaller tasks, listed under it.
@@ -201,7 +244,7 @@ and the shares must add up to **exactly 100%**: the editor won't plant or save u
   This is the deepest level: smaller tasks can't be split again.
   A stage with tasks can't be dragged or filled with the buttons. Remove all its tasks to fill it by
   hand again.
-- The list icon next to the title reshapes the journey: rename, add or remove stages, change shares.
+- The list icon next to the title reshapes the journey: rename, add or remove stages, change their sizes.
   Stages you keep keep their progress and tasks; a removed stage takes them with it.
 
 ## The Grove (one bar that everything fills)
@@ -229,7 +272,7 @@ token count.
   whatever its type, so spending 3 Design tokens starts a 3-hour **Design** timer. The timer shows
   under the campfire with a countdown, and when it runs out the same chime as a routine's time's-up
   alarm plays (plus a macOS notification if the tab is in the background). Spent tokens leave your
-  hand for good and the logo's 🪙 count drops. Spends and timers show in the Grove's Trail log.
+  hand for good and the logo's 🪙 count drops.
   Only typed tokens can be spent (not **?** ones). Several timers can burn at once, and there's no
   way to put one out early, but each timer has a **⏸ Pause** button that banks the fire: the clock
   stops (and no alarm rings) until you click **▶ Resume**, then it carries on from where it was. As with routines, nothing rings if Grove isn't open in a tab when a
@@ -247,13 +290,13 @@ token count.
 Routines live in `data/templates.json` (created on first start with a "Get out of bed" example).
 You can manage them in the app or by hand:
 
-- **In the app:** choose **＋ Plant → Routine** (or **Routines → ＋ New routine**), give it a name and
+- **In the app:** choose **Routines → ＋ New routine**, give it a name and
   a list of tasks. Every task fills an equal share of the potion (4 tasks → 25% each), so ticking
   them all fills it to 100%. Planting a routine also starts today's copy.
   The ✎ next to a routine in the **Routines** menu edits or deletes it. Edits apply from the next
   day you start it; a day that's already started keeps its own tasks.
   To reorder routines, hold one in the menu and drag it up or down (Esc puts it back). This changes
-  their order in the file. Today's Routines lane follows it, with started ones first and done ones last.
+  their order in the file. The Tree Vault's ledger follows it.
 - **By hand:** edit the file and the change shows up the next time you open the **Routines** menu,
   with no restart needed. Saving from the app rewrites the file (keeping any extra fields you added),
   so don't have it open with unsaved changes at the same time.
@@ -277,13 +320,8 @@ You can manage them in the app or by hand:
 - `id` must be unique and should stay the same; it's how Grove knows whether today's copy already exists.
 - `worth` (optional) is the routine's Grove worth, a number from 0 to 1000 (percent). Left out, it's 100.
   The app only writes it when it isn't 100.
-- `bonusBy` (optional) is an **early bonus** time of day, like `"10:00"` (24-hour, your local time).
-  Set it in the editor's **Early bonus** box, or leave it empty for none. If every task of that day is
-  ticked before that time, the routine gives the Grove **30% more** (a full routine worth 20% gives 26%).
-  Finish later and you get the normal share. It's worked out from when the last task was ticked, so
-  unticking and re-ticking after the time loses the bonus. Each day starts fresh with the routine's
-  current time; changing it also counts for today's day if it isn't archived. The task panel and the
-  Today board show ⏰ while there's still time, ⭐ once it's earned. The bonus shows in the Grove trail.
+- There is no early bonus any more. An old `"bonusBy"` field is ignored, and the app drops it the next
+  time it saves that routine.
 - Each task only needs a `name`. Tasks are equal shares of the potion. An old `"percent"` field on a
   task is ignored, and the app drops it the next time it saves that routine.
 - **Routines → Start Nov 15** creates *Get out of bed Nov 15*. Only one per routine per day;
@@ -298,7 +336,7 @@ You can manage them in the app or by hand:
 | File | What it does |
 | --- | --- |
 | `server.js` | Tiny Node server. Serves the page and reads/writes `data/projects.json`, `data/journal.json` and `data/mindspace.json` |
-| `public/app.js` | Potion flask, hero animation, tabs, Trail log |
+| `public/app.js` | Potion flask, hero animation, tabs |
 | `public/sprite.js` | The pixel-art hero. Edit the letter grids to redesign them |
 | `public/style.css` | Forest theme |
 

@@ -201,8 +201,6 @@ button, input { font: inherit; color: inherit; }
   box-shadow: 0 0 0 3px rgba(245, 211, 107, 0.15);
 }
 
-.plant-btn { flex-shrink: 0; }
-.plant-btn[aria-pressed='true'] { box-shadow: 0 0 0 2px rgba(245, 211, 107, 0.45), 0 4px 18px rgba(245, 211, 107, 0.35); }
 
 /* Plant view: Project / Routine cards */
 .kind-cards { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; margin-top: 26px; }
@@ -344,6 +342,54 @@ button, input { font: inherit; color: inherit; }
 .todo-done time { min-width: 52px; text-align: right; font-size: 12px; font-weight: 700; color: rgba(44, 37, 25, 0.42); white-space: nowrap; }
 .todo-empty { padding: 8px 4px; font-family: 'Newsreader', Georgia, serif; font-style: italic; font-size: 17px; color: rgba(44, 37, 25, 0.42); }
 
+/* ---------------- The Rookery: a raven's roost. Dark pine board, aged parchment, wax seals ---------------- */
+.rookery .todo-board {
+  border-color: #1c1a22;
+  background:
+    repeating-linear-gradient(178deg, transparent 0 11px, rgba(0, 0, 0, 0.18) 11px 12px, transparent 12px 21px),
+    linear-gradient(180deg, #4a3a30, #2a211c);
+}
+.rookery .todo-paper {
+  --paper-ink: #1f1b24; --rule: rgba(90, 60, 30, 0.16); --wax: #a8322a;
+  background: radial-gradient(900px 500px at 30% 0%, #f6ecd2, #eadbb4 75%);
+}
+/* a wax seal in place of the pushpin */
+.rookery .todo-paper::before {
+  width: 22px; height: 22px; margin-left: -11px; top: -9px;
+  background: radial-gradient(circle at 38% 35%, #e0645a, var(--wax) 55%, #5e1712);
+}
+.rookery .todo-head h1 { display: flex; align-items: center; gap: 10px; }
+.rookery-raven { display: block; flex-shrink: 0; }
+.rookery .todo-sum b { color: var(--paper-ink); }
+.rookery-form {
+  display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px 12px; align-items: end;
+  padding-bottom: 16px; margin-bottom: 4px; border-bottom: 2px dashed rgba(44, 37, 25, 0.18);
+}
+.rookery-form .rookery-note { grid-column: 1 / 3; font-size: 16px; font-style: italic; }
+.rookery-form .btn { grid-column: 3; grid-row: 1 / 3; align-self: center; }
+.rookery-input {
+  width: 100%; min-width: 0; padding: 6px 2px;
+  border: none; border-bottom: 2px solid rgba(44, 37, 25, 0.15); border-radius: 0; outline: none; background: none;
+  font-family: 'Newsreader', Georgia, serif; font-size: 19px; color: var(--paper-ink); caret-color: var(--wax);
+  transition: border-color 0.2s;
+}
+.rookery-input::placeholder { color: rgba(44, 37, 25, 0.42); }
+.rookery-input:focus { border-bottom-color: rgba(168, 50, 42, 0.7); }
+.rookery-list { max-height: 56vh; overflow-y: auto; scrollbar-width: thin; scrollbar-color: rgba(44, 37, 25, 0.2) transparent; }
+.letter { grid-template-columns: auto 1fr auto auto auto; padding: 8px 4px; }
+.letter.fresh { animation: letterPop 0.9s ease; }
+@keyframes letterPop { from { background: rgba(224, 100, 90, 0.25); } to { background: transparent; } }
+.letter-seal {
+  width: 14px; height: 14px; border-radius: 50%; align-self: start; margin-top: 6px;
+  background: radial-gradient(circle at 38% 35%, #e0645a, var(--wax) 55%, #5e1712); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+}
+.letter-body { display: grid; gap: 2px; min-width: 0; }
+.letter-to { font-family: 'Newsreader', Georgia, serif; font-size: 19px; line-height: 1.35; overflow-wrap: anywhere; }
+.letter-dash { color: rgba(44, 37, 25, 0.4); }
+.letter-note { font-family: 'Newsreader', Georgia, serif; font-style: italic; font-size: 15px; color: rgba(44, 37, 25, 0.6); overflow-wrap: anywhere; }
+.letter-date { font-size: 12px; font-weight: 700; color: rgba(44, 37, 25, 0.5); white-space: nowrap; }
+.rookery .todo-worth-tag { color: var(--wax); background: rgba(168, 50, 42, 0.1); }
+
 /* ---------------- Quest: the same noticeboard, with the one or two picked quests as cards on top ---------------- */
 .quest-sword { display: block; flex-shrink: 0; overflow: visible; }
 .quest-slots { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-bottom: 20px; }
@@ -405,220 +451,6 @@ button, input { font: inherit; color: inherit; }
   font-family: 'Newsreader', Georgia, serif; font-size: 16px; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere;
 }
 
-/* ---------------- Today: the home board, four paper lanes and a pinned plan on wood ---------------- */
-.today-sign { transform: rotate(1.5deg); }
-.today-view { width: min(1440px, 100%); align-self: flex-start; }
-.today-board {
-  --paper-ink: #2c2519; --rule: rgba(64, 104, 140, 0.18); --leaf: #4f7d4c;
-  padding: 16px 16px 18px; border-radius: 14px; border: 1px solid #5a3820;
-  background:
-    repeating-linear-gradient(178deg, transparent 0 9px, rgba(70, 36, 12, 0.14) 9px 10px, transparent 10px 17px),
-    linear-gradient(180deg, #a56f45, #7c4f2e);
-  box-shadow: inset 0 1px 0 rgba(255, 222, 176, 0.3), 0 18px 40px rgba(0, 0, 0, 0.45);
-  display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 14px; align-items: start;
-}
-.today-main { min-width: 0; }
-.today-head { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; padding: 0 6px 12px; color: #2b1708; }
-.today-head h1 { font-family: var(--font-display); font-weight: 700; font-size: 36px; line-height: 1; margin: 0; text-shadow: 0 1px 0 rgba(255, 222, 176, 0.4); }
-.today-date { margin: 0; font-weight: 800; font-size: 15px; color: rgba(43, 23, 8, 0.75); }
-.today-sum {
-  margin: 0 0 0 auto; padding: 4px 12px; border-radius: 999px;
-  background: #f4ecd6; color: var(--paper-ink); font-size: 13px; font-weight: 800; box-shadow: inset 0 0 0 1px rgba(44, 37, 25, 0.25);
-}
-
-/* the reminder of the picked quests: just their names */
-.today-quest {
-  display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin-bottom: 16px; padding: 8px 14px; border-radius: 4px;
-  background: #e6efd2; color: var(--paper-ink); box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
-}
-.today-quest h2 { margin: 0 4px 0 0; font-family: var(--font-body); font-size: 13px; font-weight: 800; color: var(--leaf); }
-.today-quest-name {
-  min-width: 0; padding: 3px 12px; border: 0; border-radius: 999px; background: rgba(79, 125, 76, 0.16); cursor: pointer; text-align: left;
-  font-family: var(--font-display); font-weight: 700; font-size: 17px; line-height: 1.3; color: inherit; overflow-wrap: anywhere;
-  transition: background 0.15s;
-}
-.today-quest-name:hover { background: rgba(79, 125, 76, 0.28); }
-.today-quest-name:focus-visible { outline: 2px solid var(--gold-deep); outline-offset: 1px; }
-
-/* the plan strip: pinned things, in pin order */
-.today-plan {
-  position: relative; margin-bottom: 14px; padding: 12px 14px; border-radius: 4px;
-  background: radial-gradient(1000px 300px at 70% 10%, #fffaf0, #f7efd9 70%); color: var(--paper-ink);
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
-}
-.today-plan::before, .today-plan::after { /* two pushpins */
-  content: ''; position: absolute; top: -6px; width: 14px; height: 14px; border-radius: 50%;
-  background: radial-gradient(circle at 35% 35%, #ff9d8c, #c0392b 60%, #7a1f16); box-shadow: 0 3px 4px rgba(0, 0, 0, 0.4);
-}
-.today-plan::before { left: 22px; }
-.today-plan::after { right: 22px; }
-.today-plan-list {
-  list-style: none; margin: 0; padding: 0;
-  display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 4px 18px;
-}
-.today-plan-list:empty { display: none; }
-.today-plan-empty { margin: 2px 0; text-align: center; font-family: 'Newsreader', Georgia, serif; font-style: italic; font-size: 17px; color: rgba(44, 37, 25, 0.5); }
-.today-plan .trow { border-bottom: 1px dashed var(--rule); }
-
-/* the three lanes */
-.today-lanes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-items: start; }
-.lane {
-  display: flex; flex-direction: column; min-width: 0; padding: 12px 12px 10px; border-radius: 4px;
-  background: radial-gradient(800px 500px at 70% 10%, #fbf6e8, #f4ecd6 70%); color: var(--paper-ink);
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
-}
-.lane h2 {
-  display: flex; align-items: baseline; gap: 6px; margin: 0 0 6px; padding-bottom: 8px;
-  border-bottom: 2px dashed rgba(44, 37, 25, 0.18); font-family: var(--font-display); font-size: 20px;
-}
-.lane-count { font-family: var(--font-body); font-size: 13px; font-weight: 800; color: rgba(44, 37, 25, 0.45); }
-.lane-list {
-  list-style: none; margin: 0; padding: 0;
-  max-height: max(300px, calc(100vh - 380px)); overflow-y: auto;
-  scrollbar-width: thin; scrollbar-color: rgba(44, 37, 25, 0.2) transparent;
-}
-.today-quest:not([hidden]) ~ .today-lanes .lane-list { max-height: max(300px, calc(100vh - 440px)); } /* room for the reminder */
-.lane-empty { padding: 8px 4px; font-family: 'Newsreader', Georgia, serif; font-style: italic; font-size: 16px; color: rgba(44, 37, 25, 0.45); }
-.lane-unhide { padding: 6px 2px 2px; }
-.lane-unhide button {
-  border: 0; background: none; padding: 2px 4px; border-radius: 4px; cursor: pointer;
-  font-size: 12px; font-weight: 800; color: rgba(44, 37, 25, 0.5);
-}
-.lane-unhide button:hover { color: var(--leaf); background: rgba(44, 37, 25, 0.06); }
-.lane-unhide button:focus-visible { outline: 2px solid var(--gold-deep); outline-offset: 1px; }
-.lane-add { display: flex; gap: 8px; margin-top: 8px; padding-top: 8px; border-top: 2px dashed rgba(44, 37, 25, 0.18); }
-.lane-add input {
-  flex: 1; min-width: 0; padding: 4px 2px; border: none; border-bottom: 2px solid rgba(44, 37, 25, 0.15); outline: none; background: none;
-  font-family: 'Newsreader', Georgia, serif; font-size: 16px; color: var(--paper-ink); caret-color: #b8402f;
-}
-.lane-add input::placeholder { color: rgba(44, 37, 25, 0.38); }
-.lane-add input:focus { border-bottom-color: rgba(217, 166, 58, 0.8); }
-
-/* one row: tick or icon, the name (opens it), tags, an action, the ☆ pin */
-.trow { padding: 3px 2px; border-bottom: 1px solid var(--rule); }
-.trow-main { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
-.trow-lane { font-size: 13px; opacity: 0.7; flex-shrink: 0; }
-.trow-icon { display: grid; place-items: center; width: 21px; flex-shrink: 0; font-size: 15px; line-height: 1; }
-.trow-tick, .trow-kid { border: 0; background: none; padding: 0; cursor: pointer; color: inherit; }
-.trow-tick { display: grid; place-items: center; flex-shrink: 0; }
-.trow-tick .todo-box, .trow-kid .todo-box { margin-top: 0; }
-.trow-tick:hover .todo-box, .trow-kid:hover .todo-box { border-color: var(--leaf); background: rgba(79, 125, 76, 0.1); }
-.trow-tick[aria-pressed='true'] .todo-box, .trow.ticking .trow-tick .todo-box, .trow-kid[aria-pressed='true'] .todo-box { background: var(--leaf); border-color: var(--leaf); }
-.trow-tick[aria-pressed='true'] .todo-box svg, .trow.ticking .trow-tick .todo-box svg, .trow-kid[aria-pressed='true'] .todo-box svg { opacity: 1; transform: scale(1); }
-.trow.unticking .trow-tick .todo-box { background: none; border-color: rgba(44, 37, 25, 0.5); }
-.trow.unticking .trow-tick .todo-box svg { opacity: 0; }
-.trow-open {
-  /* at least ~8em for the name: in a narrow lane the tag and buttons wrap below instead of squeezing it */
-  flex: 1 1 8em; min-width: 8em; display: flex; flex-direction: column; padding: 4px 2px; border: 0; border-radius: 4px;
-  background: none; color: inherit; text-align: left; cursor: pointer;
-}
-.trow-open:hover .trow-label { text-decoration: underline; text-decoration-color: rgba(44, 37, 25, 0.3); text-underline-offset: 3px; }
-.trow-label { font-family: 'Newsreader', Georgia, serif; font-size: 17px; line-height: 1.25; overflow-wrap: break-word; }
-.trow-sub { font-size: 12px; font-weight: 700; color: rgba(44, 37, 25, 0.55); }
-.trow-act { flex-shrink: 0; padding: 4px 10px; font-size: 12px; }
-.trow-pin {
-  flex-shrink: 0; width: 26px; height: 26px; border: 0; border-radius: 6px; background: none; cursor: pointer;
-  font-size: 17px; line-height: 1; color: rgba(44, 37, 25, 0.28); transition: color 0.15s, background 0.15s, transform 0.15s;
-}
-.trow-pin:hover { color: var(--gold-deep); background: rgba(44, 37, 25, 0.06); transform: scale(1.1); }
-.trow-pin[aria-pressed='true'] { color: var(--gold-deep); text-shadow: 0 1px 0 rgba(90, 56, 32, 0.4); }
-/* ✕: clear it off today, shown on hover like the todo list's actions */
-.trow-hide {
-  display: grid; place-items: center; flex-shrink: 0; width: 22px; height: 22px; margin-left: -4px;
-  border: 0; border-radius: 6px; background: none; cursor: pointer;
-  color: rgba(44, 37, 25, 0.35); opacity: 0; transition: opacity 0.15s, color 0.15s, background 0.15s;
-}
-.trow:hover .trow-hide, .trow-hide:focus-visible { opacity: 1; }
-.trow-hide:hover { color: #b8402f; background: rgba(44, 37, 25, 0.06); }
-.trow-tick:focus-visible, .trow-kid:focus-visible, .trow-open:focus-visible, .trow-pin:focus-visible, .trow-hide:focus-visible { outline: 2px solid var(--gold-deep); outline-offset: 1px; }
-.trow-bar { display: block; height: 5px; margin: 0 2px 4px 29px; border-radius: 5px; overflow: hidden; background: rgba(44, 37, 25, 0.12); }
-.trow-bar > i { display: block; height: 100%; border-radius: 5px; }
-.trow-kids { list-style: none; margin: 0 0 4px 29px; padding: 0; }
-.trow-kid { display: flex; align-items: center; gap: 8px; width: 100%; padding: 3px 0; text-align: left; font-size: 14px; }
-.trow-kid .todo-box { width: 17px; height: 17px; }
-.trow-kid .todo-box svg { width: 11px; height: 11px; }
-.trow.done .trow-main, .trow.done .trow-bar { opacity: 0.5; }
-.trow.done .trow-label { text-decoration: line-through; text-decoration-color: rgba(79, 125, 76, 0.7); }
-.trow .todo-worth-tag { flex-shrink: 0; padding: 1px 6px; font-size: 11px; }
-/* routine early-bonus tag on the Today board */
-.bonus-tag { flex-shrink: 0; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 800; white-space: nowrap;
-  color: #8a5d12; background: rgba(245, 211, 107, 0.4); }
-.bonus-tag.earned { color: var(--leaf); background: rgba(79, 125, 76, 0.15); }
-.bonus-tag.missed { color: var(--muted); background: rgba(0, 0, 0, 0.06); text-decoration: line-through; }
-/* row dragging onto the day planner */
-.trow[draggable='true'] { cursor: grab; }
-.today-view.dragging .trow-hide { opacity: 0; }
-.today-plan.drop-target { box-shadow: 0 0 0 3px var(--gold-deep), 0 2px 6px rgba(0, 0, 0, 0.3); }
-
-/* the day planner: a paper column of half hours, 30-minute blocks, a red line at now */
-.day-plan {
-  position: sticky; top: 12px; display: flex; flex-direction: column; min-width: 0; padding: 12px 10px 10px 12px; border-radius: 4px;
-  background: radial-gradient(800px 500px at 70% 10%, #fbf6e8, #f4ecd6 70%); color: var(--paper-ink);
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
-}
-.day-plan h2 {
-  display: flex; align-items: baseline; gap: 6px; margin: 0; padding-bottom: 8px; border-bottom: 2px dashed rgba(44, 37, 25, 0.18);
-  font-family: var(--font-display); font-size: 20px;
-}
-.day-scroll {
-  position: relative; height: max(360px, calc(100vh - 230px)); overflow-y: auto; margin-top: 4px; padding-right: 2px;
-  scrollbar-width: thin; scrollbar-color: rgba(44, 37, 25, 0.2) transparent;
-}
-.day-hours { list-style: none; margin: 0; padding: 0; }
-.day-hour { /* one half-hour row: height must be DAY_HOUR_H / 2 in app.js */
-  display: flex; height: 32px; box-sizing: border-box; border-top: 1px solid var(--rule); transition: background 0.12s;
-}
-.day-hour:first-child { border-top-color: transparent; }
-.day-hour.half { border-top-style: dashed; border-top-color: rgba(44, 37, 25, 0.1); }.day-label {
-  flex: 0 0 46px; padding: 2px 6px 0 0; text-align: right; font-size: 11px; font-weight: 800;
-  color: rgba(44, 37, 25, 0.45); font-variant-numeric: tabular-nums; white-space: nowrap;
-}
-.day-hour.now .day-label { color: #b8402f; }
-.day-slot { flex: 1; min-width: 0; display: flex; gap: 3px; list-style: none; margin: 0; padding: 2px 0 2px 4px; border-left: 1px solid var(--rule); }
-.day-hour.drop-target { background: rgba(217, 166, 58, 0.22); }
-.day-hour.drop-target .day-slot { box-shadow: inset 0 0 0 2px rgba(217, 166, 58, 0.7); border-radius: 6px; }
-.day-block {
-  --lane: #4f7d4c;
-  flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 4px; padding: 0 2px 0 6px; border-radius: 6px;
-  background: color-mix(in srgb, var(--lane) 18%, #fffaf0); border-left: 4px solid var(--lane);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18); cursor: grab;
-}
-.day-block.lane-routines { --lane: #d9a63a; }
-.day-block.lane-journeys { --lane: #4a7fa8; }
-.day-block.lane-todos { --lane: #b8602f; }
-.day-block.done { opacity: 0.55; }
-.day-block.done .day-open { text-decoration: line-through; text-decoration-color: rgba(79, 125, 76, 0.7); }
-.day-icon { flex-shrink: 0; font-size: 13px; line-height: 1; }
-.day-block .trow-tick .todo-box { width: 16px; height: 16px; }
-.day-block .trow-tick .todo-box svg { width: 10px; height: 10px; }
-.day-open {
-  flex: 1; min-width: 0; padding: 2px 0; border: 0; background: none; color: inherit; cursor: pointer; text-align: left;
-  font-family: 'Newsreader', Georgia, serif; font-size: 15px; line-height: 1.2;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-.day-open:hover { text-decoration: underline; text-decoration-color: rgba(44, 37, 25, 0.3); text-underline-offset: 3px; }
-.day-unslot {
-  display: grid; place-items: center; flex-shrink: 0; width: 20px; height: 20px; border: 0; border-radius: 5px;
-  background: none; cursor: pointer; color: rgba(44, 37, 25, 0.4); opacity: 0; transition: opacity 0.15s, color 0.15s;
-}
-.day-block:hover .day-unslot, .day-unslot:focus-visible { opacity: 1; }
-.day-unslot:hover { color: #b8402f; background: rgba(44, 37, 25, 0.08); }
-.day-open:focus-visible, .day-unslot:focus-visible { outline: 2px solid var(--gold-deep); outline-offset: 1px; }
-.day-now {
-  position: absolute; left: 46px; right: 2px; height: 2px; margin-top: -1px; background: #c0392b; pointer-events: none; z-index: 1;
-}
-.day-now::before {
-  content: ''; position: absolute; left: -5px; top: -4px; width: 10px; height: 10px; border-radius: 50%; background: #c0392b;
-}
-
-@media (max-width: 1300px) {
-  .today-lanes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-@media (max-width: 860px) {
-  .today-board { grid-template-columns: minmax(0, 1fr); }
-  .day-plan { position: static; }
-}
-
 /* ---------------- small form bits (used by Mind Space's tree form) ---------------- */
 .pop-input {
   flex: 1; min-width: 0; padding: 7px 12px; border-radius: 10px;
@@ -643,6 +475,37 @@ button, input { font: inherit; color: inherit; }
   user-select: none; -webkit-user-select: none;
 }
 .mind-backdrop { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+
+/* the intro (playMindIntro in app.js): a night copy of the forest with a telescope, over the whole view,
+   that sinks away as the sky comes down; the band above it blends the forest's sky into the Mind Space's */
+.mind-intro { position: absolute; inset: 0; z-index: 20; cursor: pointer; }
+.mi-band {
+  position: absolute; left: 0; right: 0; bottom: 100%; height: 40vh;
+  background: linear-gradient(180deg, transparent, #07141c);
+}
+.mind-intro .forest { position: absolute; }
+/* the phrase in constellations (introWordsSvg): already in the sky as it comes down, no animation of its own */
+.mi-words { position: absolute; inset: 0; width: 100%; height: 100%; }
+.mi-links polyline {
+  fill: none; stroke: color-mix(in srgb, var(--lit) 70%, #fff); stroke-opacity: 0.55; stroke-width: 2.2;
+  stroke-linejoin: round; stroke-linecap: round;
+}
+.mi-stars circle { fill: #fff; opacity: 0.95; }
+.mi-stars { filter: drop-shadow(0 0 3px var(--lit)); } /* once for all the stars, not per star */
+.mind-view.intro { cursor: pointer; }
+.mind-view.intro > :not(.mind-intro) { pointer-events: none; }
+/* the open tree's colour washed over the empty space (fades out as the trees come in) */
+.mi-glow {
+  position: absolute; inset: 0;
+  background:
+    radial-gradient(ellipse 70% 60% at 50% 45%, color-mix(in srgb, var(--lit) 26%, transparent), transparent 75%),
+    color-mix(in srgb, var(--lit) 9%, transparent); /* --lit, so a dark tree colour still shows */
+}
+.mi-mound { position: absolute; left: 50%; bottom: -2px; margin-left: -180px; display: block; }
+/* feet on the mound's top: its crest is 62px up, the tripod's feet 4px above the svg's bottom */
+.mi-scope { position: absolute; left: 50%; bottom: 54px; width: 130px; margin-left: -65px; filter: drop-shadow(0 0 14px rgba(255, 230, 160, 0.18)); }
+.mi-scope svg { display: block; }
+.mi-tube { transform-box: view-box; transform-origin: 65px 86px; transform: rotate(-34deg); }
 .mind-nebula, .mind-stars { position: absolute; left: 0; top: 0; width: 130%; height: 100%; transition: transform 0.9s cubic-bezier(0.2, 0.75, 0.2, 1); }
 .mind-shade {
   position: absolute; inset: 0;
@@ -684,6 +547,16 @@ button, input { font: inherit; color: inherit; }
 .mind-name::after { width: calc(100% - 22px); min-width: 52px; bottom: 2px; height: 5px; background: var(--mind); opacity: 0.75; }
 .mind-item.on .mind-name::before { height: 12px; background: rgba(230, 240, 250, 0.75); }
 .mind-item.on .mind-name::after { bottom: 3px; height: 7px; opacity: 1; box-shadow: 0 0 14px var(--mind); }
+/* on a phone (view-only) the names and their bars are smaller, so the sky gets the room */
+.mind-view.view-only .mind-names { height: 58px; touch-action: none; cursor: auto; } /* a finger slides the names (app.js startNameSwipe) */
+.mind-view.view-only .mind-track { gap: 28px; }
+.mind-view.view-only .mind-name { font-size: 12px; padding: 3px 4px 9px; }
+.mind-view.view-only .mind-item.on .mind-name { font-size: 22px; padding-bottom: 11px; }
+.mind-view.view-only .mind-item.on.long .mind-name { font-size: 16px; }
+.mind-view.view-only .mind-name::before { min-width: 40px; height: 5px; clip-path: polygon(0 0, 100% 0, calc(100% - 7px) 100%, 7px 100%); }
+.mind-view.view-only .mind-name::after { min-width: 30px; bottom: 1px; height: 3px; }
+.mind-view.view-only .mind-item.on .mind-name::before { height: 7px; }
+.mind-view.view-only .mind-item.on .mind-name::after { bottom: 2px; height: 4px; box-shadow: 0 0 8px var(--mind); }
 .mind-edit { position: absolute; left: calc(100% + 2px); top: 8px; color: rgba(230, 240, 250, 0.55); }
 /* a name being moved along the top (hold, then drag) */
 .mind-item.dragging .mind-name { color: #fff; text-shadow: 0 0 12px var(--mind), 0 2px 6px rgba(0, 0, 0, 0.9); }
@@ -712,7 +585,7 @@ button, input { font: inherit; color: inherit; }
 .mind-swatch.own:not(.on) { background: conic-gradient(#ff6b6b, #f5d547, #5fe06f, #5cc8ff, #b07cff, #ff7ab6, #ff6b6b); box-shadow: none; }
 
 /* the sky: drag it to pan. #mindWorld's 0,0 is the middle */
-.mind-sky { position: relative; z-index: 1; flex: 1; min-height: 0; overflow: hidden; cursor: grab; }
+.mind-sky { position: relative; z-index: 1; flex: 1; min-height: 0; overflow: hidden; cursor: grab; touch-action: none; } /* fingers pan and pinch the sky, not the page */
 .mind-tree { position: absolute; inset: 0; pointer-events: none; }
 .mind-world { position: absolute; left: 50%; top: 50%; width: 0; height: 0; transform-origin: 0 0; pointer-events: none; }
 .mind-ghost { position: absolute; top: 22%; width: 15%; height: 46%; opacity: 0.7; pointer-events: none; overflow: visible; }
@@ -897,6 +770,10 @@ button, input { font: inherit; color: inherit; }
 .mind-seed:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
 .mind-hint { margin: 0; text-align: center; font-size: 13px; color: rgba(214, 226, 238, 0.65); }
 
+/* on a phone the Mind Space is view-only (app.js mindReadOnly): no way to add, link, rename or remove */
+.mind-view.view-only :is(.mind-new, .mind-edit, .mind-seeds, .mind-hint, .mind-port, .mind-x, .mind-linkbar, .mind-form) { display: none; }
+.mind-view.view-only :is(.mind-dock, .mind-ghost) { display: none; } /* and no far-off trees at the sides */ /* no bottom bar on a phone, not even Fit: a tree opens fitted */
+
 /* ---------------- Buttons ---------------- */
 .btn {
   border: 1px solid transparent; border-radius: 999px;
@@ -993,10 +870,6 @@ main { position: relative; z-index: 1; }
 }
 .hint { margin: 14px 0 0; font-size: 13px; color: var(--muted); text-shadow: 0 1px 4px rgba(0, 0, 0, 0.7); } /* readable over the daytime trees */
 
-.scroll-cue { margin-top: 34px; color: var(--muted); text-decoration: none; font-size: 14px; font-weight: 700; animation: nudge 2.4s ease-in-out infinite; }
-.scroll-cue:hover { color: var(--ink); }
-@keyframes nudge { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(4px); } }
-
 
 /* ---------------- Tasks (routines) ---------------- */
 .task-panel { width: 100%; display: flex; flex-direction: column; align-items: center; margin-top: 10px; }
@@ -1065,7 +938,7 @@ main { position: relative; z-index: 1; }
 .leg-panel { width: 100%; margin-top: 6px; }
 .legs { display: grid; gap: 8px; width: 100%; }
 .leg {
-  display: grid; grid-template-columns: minmax(180px, 1fr) 2fr 50px 28px 56px; gap: 14px; align-items: center;
+  display: grid; grid-template-columns: minmax(180px, 1fr) 2fr 28px 56px; gap: 14px; align-items: center;
   padding: 10px 16px; border-radius: 14px; cursor: pointer;
   border: 1px solid var(--panel-border); background: rgba(8, 24, 20, 0.6);
   backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
@@ -1096,9 +969,6 @@ main { position: relative; z-index: 1; }
   opacity: 0.75; transition: color 0.15s, opacity 0.15s;
 }
 .leg-add:hover { color: var(--ink); opacity: 1; }
-/* ↑/↓ to reorder stages: shown while hovering the row, like a task's actions */
-.leg-moves { display: flex; gap: 2px; opacity: 0; transition: opacity 0.15s; }
-.leg:hover .leg-moves, .leg-moves:focus-within { opacity: 1; }
 
 /* hold-and-drag reordering (stages, tasks, smaller tasks, menu rows, todos): the held row lifts and follows the pointer */
 body.reordering, body.reordering * { cursor: grabbing !important; user-select: none; -webkit-user-select: none; }
@@ -1111,7 +981,7 @@ body.reordering, body.reordering * { cursor: grabbing !important; user-select: n
   border-radius: 10px; background: rgba(14, 40, 33, 0.96);
   box-shadow: 0 8px 22px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(245, 211, 107, 0.45);
 }
-.dragging .stask-actions, .dragging .leg-moves { opacity: 0 !important; }
+.dragging .stask-actions { opacity: 0 !important; }
 .legs.moving-stages .stasks { display: none; } /* the open stage's tasks fold away while stages move */
 .leg-add:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 
@@ -1173,7 +1043,6 @@ button.stask-size:focus-visible { outline: 2px solid var(--gold); outline-offset
   border: 0; border-radius: 6px; background: none; color: var(--faint); cursor: pointer;
 }
 .stask-icon svg { width: 14px; height: 14px; }
-.stask-icon-gap { width: 24px; flex-shrink: 0; }
 .stask-icon:hover { color: var(--ink); }
 .stask-icon.danger:hover { color: var(--danger); }
 .stask-icon:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
@@ -1190,7 +1059,6 @@ button.stask-size:focus-visible { outline: 2px solid var(--gold); outline-offset
 
 .legs.locked .leg, .legs.locked .leg-bar { cursor: default; }
 .legs.locked .leg:hover { border-color: var(--panel-border); }
-.log .leg-tag { font-size: 13px; font-weight: 700; color: var(--muted); padding: 2px 8px; border-radius: 999px; background: rgba(255, 255, 255, 0.06); margin-left: 4px; }
 
 .finish { display: flex; flex-direction: column; align-items: center; gap: 10px; margin-top: 22px; }
 .finish:empty { display: none; }
@@ -1273,53 +1141,33 @@ button.stask-size:focus-visible { outline: 2px solid var(--gold); outline-offset
 .sheet input:focus { border-color: rgba(245, 211, 107, 0.6); box-shadow: 0 0 0 3px rgba(245, 211, 107, 0.15); }
 
 .te-list { list-style: none; margin: 0; padding: 2px; display: grid; gap: 8px; max-height: 40vh; overflow-y: auto; }
-.te-row { --c: var(--moss-hi); display: grid; grid-template-columns: 10px 1fr 92px 30px; gap: 10px; align-items: center; }
-.te-row.no-pct { grid-template-columns: 10px 1fr 30px; }
+.te-row { --c: var(--moss-hi); display: grid; grid-template-columns: 10px 1fr auto 52px 30px; gap: 10px; align-items: center; }
+.te-row.no-size { grid-template-columns: 10px 1fr 30px; }
 .te-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--c); box-shadow: 0 0 8px var(--c); }
-.te-pct { position: relative; }
-.te-pct input { padding-right: 28px; text-align: right; font-variant-numeric: tabular-nums; appearance: textfield; -moz-appearance: textfield; }
-.te-pct input::-webkit-inner-spin-button, .te-pct input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
-.te-pct i { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); font-style: normal; color: var(--faint); pointer-events: none; }
+/* a stage's size: S / M / L / XL, the lit one in the stage's colour; its share of the journey sits beside it */
+.te-size { display: flex; padding: 2px; gap: 2px; border-radius: 10px; border: 1px solid var(--panel-border); background: rgba(0, 0, 0, 0.3); }
+.te-size button {
+  min-width: 30px; padding: 5px 6px; border: 1px solid transparent; border-radius: 8px; background: none; cursor: pointer;
+  font: inherit; font-size: 12px; font-weight: 800; color: var(--faint); transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+.te-size button:hover { color: var(--c); }
+.te-size button.on { color: var(--c); background: color-mix(in srgb, var(--c) 16%, transparent); border-color: color-mix(in srgb, var(--c) 50%, transparent); }
+.te-size button:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
+.te-share { text-align: right; font-size: 13px; color: var(--c); font-variant-numeric: tabular-nums; }
 .te-remove { width: 30px; height: 30px; }
 .te-row.invalid input { border-color: var(--danger); }
 .te-actions { display: flex; gap: 8px; }
 
-.te-meter { height: 10px; border-radius: 10px; overflow: hidden; background: rgba(3, 14, 13, 0.7); border: 1px solid var(--panel-border); transition: border-color 0.2s, box-shadow 0.2s; }
-.te-meter > i { display: block; width: 0; height: 100%; border-radius: 10px; transition: width 0.25s ease-out; }
+/* the journey split into its stages, each in its colour */
+.te-meter { display: flex; gap: 2px; height: 10px; border-radius: 10px; overflow: hidden; background: rgba(3, 14, 13, 0.7); border: 1px solid var(--panel-border); }
+.te-meter > i { display: block; height: 100%; }
 .te-sum { margin: 8px 0 0; font-size: 13px; color: var(--muted); }
-.te-total.over .te-meter { border-color: var(--danger); box-shadow: 0 0 0 3px rgba(255, 138, 138, 0.15); }
-.te-total.over .te-meter > i { background: var(--danger) !important; }
-.te-total.over .te-sum { color: var(--danger); font-weight: 700; }
-.te-total.short .te-meter { border-color: rgba(245, 211, 107, 0.55); }
-.te-total.short .te-sum { color: var(--gold); font-weight: 700; }
 
 .sheet-note { margin: -6px 0 0; font-size: 13px; color: var(--faint); }
 .sheet-error { margin: -6px 0 0; font-size: 14px; font-weight: 700; color: var(--danger); }
 .sheet-error:empty { display: none; }
 .sheet-foot { display: flex; align-items: center; gap: 10px; }
 .sheet-foot .spacer { flex: 1; }
-
-/* ---------------- Trail log ---------------- */
-.trail { width: min(1000px, calc(100% - 32px)); margin: 0 auto 80px; display: grid; gap: 20px; scroll-margin-top: 96px; }
-.panel {
-  background: var(--panel); border: 1px solid var(--panel-border); border-radius: 20px;
-  padding: 22px 24px; backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
-  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.3);
-}
-.panel-head { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 14px; }
-.panel h2 { font-family: var(--font-display); font-size: 24px; margin: 0; }
-
-.log { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; max-height: 420px; overflow-y: auto; }
-.log li { display: grid; grid-template-columns: 64px 1fr auto; gap: 14px; align-items: center; padding: 10px 8px; border-radius: 10px; }
-.log li:hover { background: rgba(255, 255, 255, 0.04); }
-.delta { font-weight: 800; font-variant-numeric: tabular-nums; text-align: right; }
-.delta.up { color: var(--moss-hi); }
-.delta.down { color: var(--danger); }
-.delta.zero { color: var(--faint); }
-.log .what { min-width: 0; }
-.log .what b { font-weight: 700; }
-.log .what .n { color: var(--muted); overflow-wrap: anywhere; }
-.log time { color: var(--faint); font-size: 13px; white-space: nowrap; }
 
 /* ---------------- Notebook (journal dialog) ---------------- */
 .notebook {
@@ -1469,9 +1317,6 @@ button.stask-size:focus-visible { outline: 2px solid var(--gold); outline-offset
   .new-form.big input { width: 100%; }
   .stage { min-height: calc(100vh - 120px); }
   .moon { width: 56px; height: 56px; right: 8vw; }
-  .log li { grid-template-columns: 52px 1fr; }
-  .log time { grid-column: 2; }
-  .panel { padding: 18px 16px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1597,5 +1442,322 @@ button.stask-size:focus-visible { outline: 2px solid var(--gold); outline-offset
 
 .te-worth { width: 140px; }
 .te-worth input { padding-right: 36px; }
-.te-bonus { width: 160px; }
-.te-bonus input { padding-right: 12px; }
+
+/* ---------- Tree Vault: inside the owl's old tree ----------
+   Its own look, not the forest night: dark heartwood walls, lantern light, brass and a parchment ledger.
+   --vault-hour must match VAULT_HOUR_H in app.js; --vault-top is the topbar's height (layoutVault). */
+.vault-view {
+  --bark: #24160c; --heartwood: #3b2414; --ring: #573620; --brass: #d6a54a; --brass-dim: #8f6a2c;
+  --lantern: #ffcf7a; --parchment: #f3e4c2; --ink-brown: #3a2614; --vault-hour: 96px; --vault-gutter: 58px;
+  --stolen: #e0533a;
+}
+.vault-view {
+  position: fixed; inset: 0; z-index: 2; padding: calc(var(--vault-top, 64px) + 14px) 20px 18px;
+  display: flex; flex-direction: column; gap: 14px; overflow: hidden;
+  color: var(--parchment);
+  background:
+    radial-gradient(ellipse 70% 55% at 50% 0%, rgba(255, 196, 110, 0.16), transparent 70%),
+    repeating-radial-gradient(ellipse 140% 60% at 50% 120%, transparent 0 22px, rgba(0, 0, 0, 0.18) 23px 25px, transparent 26px 40px),
+    repeating-linear-gradient(92deg, transparent 0 7px, rgba(255, 220, 170, 0.025) 7px 8px, transparent 8px 19px),
+    linear-gradient(180deg, #2e1c0f, var(--bark));
+  user-select: none; -webkit-user-select: none;
+}
+.vault-view[hidden] { display: none; }
+
+/* the intro (playVaultIntro in app.js): the forest and a huge tree whose round door is knocked on, swings in, and is
+   gone through. .vi-tree is the tree's 1200 × 900 drawing scaled (--k) to the view's height, its foot on the bottom. */
+.vault-intro { position: absolute; inset: 0; z-index: 20; overflow: hidden; cursor: pointer; background: #000; contain: strict; }
+/* .vi-scene grows on the way in, so nothing in it may move on its own or carry a big filter (each would be repainted,
+   magnified, every frame): the forest copy is held still */
+.vi-scene { position: absolute; inset: 0; will-change: transform; }
+.vault-intro .forest { position: absolute; }
+.vault-intro .forest * { animation: none !important; }
+/* the dark beyond the door, drawn at full size and scaled down to the doorway (see playVaultIntro) */
+.vi-iris { position: absolute; border-radius: 50%; background: #050302; opacity: 0; will-change: transform, opacity; }
+.vault-view.intro { cursor: pointer; }
+.vault-view.intro > :not(.vault-intro) { pointer-events: none; }
+.vi-tree {
+  position: absolute; left: 50%; bottom: 0; width: 1200px; height: 900px; margin-left: -600px;
+  transform: scale(var(--k, 1)); transform-origin: 50% 100%;
+}
+.vi-shake { position: absolute; inset: 0; transform-origin: 50% 82%; }
+.vi-svg { position: absolute; inset: 0; overflow: visible; }
+.vi-doorway { position: absolute; border-radius: 50%; overflow: hidden; perspective: 520px; }
+.vi-dark {
+  position: absolute; inset: 0;
+  background: radial-gradient(circle at 50% 58%, #1c1007 0, #070402 55%, #000 100%);
+  box-shadow: inset 0 10px 24px rgba(0, 0, 0, 0.9);
+}
+.vi-door {
+  position: absolute; inset: 0; border-radius: 50%; transform-origin: 0 50%;
+  display: flex; align-items: center; justify-content: center;
+  background:
+    radial-gradient(circle, transparent 58%, rgba(0, 0, 0, 0.38) 100%),
+    linear-gradient(180deg, transparent 19%, #2c2520 19% 23.5%, transparent 23.5% 76.5%, #2c2520 76.5% 81%, transparent 81%),
+    repeating-linear-gradient(90deg, #7d5230 0 30px, #6c4527 30px 31px, #3b2412 31px 34px),
+    #7d5230;
+  box-shadow: inset 0 0 0 5px #3b2412;
+}
+.vi-door-shade { position: absolute; inset: 0; border-radius: 50%; background: #000; opacity: 0; }
+.vi-sign {
+  position: relative; transform: rotate(-3deg); margin-top: -18px;
+  padding: 7px 14px 8px; border-radius: 4px;
+  font-family: var(--font-display); font-weight: 700; font-size: 23px; line-height: 1; letter-spacing: 0.02em;
+  color: #3a2614; white-space: nowrap;
+  background: linear-gradient(180deg, #e7c98d, #cfa765);
+  border: 2px solid #5a3a1c;
+  box-shadow: 0 3px 6px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 245, 210, 0.6);
+}
+.vi-sign::before, .vi-sign::after {
+  content: ''; position: absolute; top: 50%; width: 5px; height: 5px; margin-top: -2.5px; border-radius: 50%; background: #3a2614;
+}
+.vi-sign::before { left: 5px; }
+.vi-sign::after { right: 5px; }
+/* the brass knocker under the sign: a plate and a ring that swings up and falls */
+.vi-knocker {
+  position: absolute; left: 50%; top: 128px; width: 26px; height: 28px; margin-left: -13px;
+  transform-origin: 50% 0;
+}
+.vi-knocker::before {
+  content: ''; position: absolute; left: 50%; top: -7px; width: 12px; height: 9px; margin-left: -6px; border-radius: 3px;
+  background: #8f6a2c;
+}
+.vi-knocker i {
+  position: absolute; inset: 0; border-radius: 50%; border: 4px solid #d6a54a;
+  box-shadow: 0 2px 3px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 240, 190, 0.4);
+}
+.vi-knock {
+  position: absolute; width: 40px; height: 40px; border-radius: 50%; opacity: 0;
+  border: 2px solid rgba(255, 228, 170, 0.75); box-shadow: 0 0 10px rgba(255, 210, 140, 0.35);
+  transform: translate(-50%, -50%); pointer-events: none;
+}
+.vi-leaf {
+  position: absolute; width: 16px; height: 9px; opacity: 0;
+  background: #3b7d45; border-radius: 0 100% 0 100%; box-shadow: inset -2px -1px 0 #2a6238;
+}
+
+.vault-head { display: flex; align-items: center; gap: 14px; }
+.vault-owl { flex-shrink: 0; filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.5)); }
+.vault-owl-eye { animation: vault-blink 6s infinite; transform-box: fill-box; transform-origin: center; }
+@keyframes vault-blink { 0%, 94%, 100% { transform: scaleY(1); } 96% { transform: scaleY(0.1); } }
+.vault-title h1 {
+  margin: 0; font-family: var(--font-display); font-weight: 700; font-size: 32px; line-height: 1.05;
+  color: var(--lantern); letter-spacing: 0.5px; text-shadow: 0 0 18px rgba(255, 190, 90, 0.35);
+}
+/* the picked quests, pinned in the middle of the header */
+.vault-quest { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 10px; }
+.vault-quest[hidden] { display: none; }
+.vault-quest .quest-sword { flex-shrink: 0; filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.5)); }
+.vault-quest-label { flex-shrink: 0; font-family: var(--font-display); font-weight: 700; font-size: 17px; color: var(--lantern); }
+.vault-quest-name {
+  min-width: 0; max-width: 340px; padding: 6px 14px; border-radius: 8px; cursor: pointer;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-family: var(--font-display); font-weight: 700; font-size: 17px; line-height: 1.2; color: var(--parchment);
+  background: rgba(255, 207, 122, 0.08); border: 1px solid var(--brass-dim);
+  box-shadow: inset 0 1px 0 rgba(255, 210, 140, 0.12);
+}
+.vault-quest-name:hover { border-color: var(--brass); color: #fff1cf; background: rgba(255, 207, 122, 0.14); }
+.vault-quest-name:focus-visible { outline: 2px solid var(--brass); outline-offset: 2px; }
+.vault-nav { flex-shrink: 0; margin-left: auto; display: flex; align-items: center; gap: 8px; }
+.vault-range { min-width: 190px; text-align: center; font-family: var(--font-display); font-size: 18px; color: var(--parchment); font-variant-numeric: tabular-nums; }
+.vault-btn {
+  padding: 7px 14px; border-radius: 8px; cursor: pointer;
+  font: 700 13px var(--font-body); color: var(--lantern);
+  background: linear-gradient(180deg, #4a2e19, #33200f);
+  border: 1px solid var(--brass-dim); box-shadow: inset 0 1px 0 rgba(255, 210, 140, 0.18), 0 2px 0 rgba(0, 0, 0, 0.4);
+}
+.vault-btn:hover:not(:disabled) { border-color: var(--brass); color: #fff1cf; }
+.vault-btn:disabled { opacity: 0.4; cursor: default; }
+.vault-btn:focus-visible { outline: 2px solid var(--brass); outline-offset: 2px; }
+.vault-arrow { padding: 4px 12px; font-size: 20px; line-height: 1; }
+
+.vault-body { flex: 1; min-height: 0; display: flex; gap: 16px; }
+
+/* the ledger: parchment pinned to the wall */
+.vault-shelf {
+  width: 230px; flex-shrink: 0; overflow-y: auto; padding: 14px 14px 16px; border-radius: 6px;
+  color: var(--ink-brown);
+  background:
+    radial-gradient(ellipse at 30% 10%, rgba(255, 255, 255, 0.35), transparent 60%),
+    linear-gradient(180deg, #f6e9c9, #e6d0a1);
+  box-shadow: inset 0 0 0 1px rgba(90, 56, 32, 0.35), inset 0 0 26px rgba(120, 80, 30, 0.25), 0 8px 20px rgba(0, 0, 0, 0.45);
+  transition: box-shadow 0.15s;
+}
+.vault-shelf.drop-target { box-shadow: inset 0 0 0 2px #a33a22, inset 0 0 30px rgba(163, 58, 34, 0.25), 0 8px 20px rgba(0, 0, 0, 0.45); }
+.vault-shelf h2 { margin: 0; font-family: var(--font-display); font-size: 20px; }
+.vault-group h3 { margin: 12px 0 6px; font-size: 12px; font-weight: 800; letter-spacing: 0.8px; text-transform: uppercase; color: rgba(58, 38, 20, 0.7); }
+.vault-group ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }
+.vault-chip {
+  display: flex; align-items: center; gap: 7px; padding: 6px 9px; border-radius: 6px; cursor: grab;
+  font-size: 14px; font-weight: 700; background: rgba(255, 255, 255, 0.5);
+  border: 1px solid rgba(90, 56, 32, 0.25); border-left: 4px solid var(--lane);
+}
+.vault-chip:hover { background: rgba(255, 255, 255, 0.8); }
+.vault-chip:active { cursor: grabbing; }
+.vault-chip-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vault-none { font-size: 13px; font-style: italic; color: rgba(58, 38, 20, 0.55); }
+
+/* lane colours, shared by ledger chips and blocks */
+.vault-view .lane-routines { --lane: #e0a046; --lane-bg: #6b4517; }
+.vault-view .lane-journeys { --lane: #8fb36a; --lane-bg: #3d5126; }
+.vault-view .lane-todos { --lane: #d8c79b; --lane-bg: #5a4a30; }
+/* meals (Lunch, Dinner: VAULT_MEALS in app.js) stand apart from the other routines */
+.vault-view .vault-block.meal, .vault-view .vault-chip.meal, .vault-view .vault-binned.meal { --lane: #6fb3c8; --lane-bg: #24505c; }
+.vault-chip.meal { background: color-mix(in srgb, #6fb3c8 22%, rgba(255, 255, 255, 0.5)); }
+.vault-chip.meal:hover { background: color-mix(in srgb, #6fb3c8 32%, rgba(255, 255, 255, 0.8)); }
+
+/* the week: a calendar inked on a heartwood panel */
+.vault-cal {
+  flex: 1; min-width: 0; display: flex; flex-direction: column; border-radius: 10px; overflow: hidden;
+  background: rgba(20, 11, 5, 0.55); border: 1px solid var(--ring);
+  box-shadow: inset 0 0 40px rgba(0, 0, 0, 0.45), 0 0 0 4px rgba(87, 54, 32, 0.35);
+}
+/* --vault-cols is 7, or 1 while a day is on its own (.focused, its date was clicked) */
+.vault-days {
+  display: grid; grid-template-columns: var(--vault-gutter) repeat(var(--vault-cols, 7), 1fr);
+  border-bottom: 1px solid var(--brass-dim); background: rgba(59, 36, 20, 0.8);
+  padding-right: var(--vault-scrollbar, 0px);
+}
+.vault-dayhead {
+  display: flex; flex-direction: column; align-items: center; padding: 6px 0 7px; border: 0; border-left: 1px solid rgba(214, 165, 74, 0.15);
+  background: none; font: inherit; color: inherit; cursor: pointer; transition: background-color 0.12s;
+}
+.vault-dayhead:hover { background-color: rgba(255, 207, 122, 0.08); }
+.vault-dayhead:focus-visible { outline: 2px solid var(--brass); outline-offset: -2px; }
+.vault-dayhead span { font-size: 12px; font-weight: 800; letter-spacing: 1px; text-transform: uppercase; color: rgba(243, 228, 194, 0.6); }
+.vault-dayhead b { font-family: var(--font-display); font-size: 22px; line-height: 1.1; color: var(--parchment); }
+.vault-dayhead.today b {
+  min-width: 34px; padding: 1px 6px; border-radius: 999px; text-align: center;
+  background: var(--lantern); color: var(--bark); box-shadow: 0 0 14px rgba(255, 207, 122, 0.55);
+}
+.vault-dayhead.today span { color: var(--lantern); }
+.vault-scroll { flex: 1; min-height: 0; overflow-y: scroll; scrollbar-color: var(--ring) transparent; }
+.vault-grid {
+  position: relative; display: grid; grid-template-columns: var(--vault-gutter) repeat(var(--vault-cols, 7), 1fr);
+  height: calc(var(--vault-hour) * 24);
+}
+.vault-gutter { position: relative; }
+.vault-gutter span {
+  position: absolute; right: 8px; transform: translateY(-50%);
+  font-size: 11px; font-weight: 700; color: rgba(243, 228, 194, 0.5); white-space: nowrap;
+}
+.vault-col {
+  position: relative; border-left: 1px solid rgba(214, 165, 74, 0.15);
+  /* a strong line every hour, a fainter one every quarter hour (the step blocks snap to) */
+  background:
+    repeating-linear-gradient(180deg, rgba(214, 165, 74, 0.16) 0 1px, transparent 1px var(--vault-hour)),
+    repeating-linear-gradient(180deg, rgba(214, 165, 74, 0.05) 0 1px, transparent 1px calc(var(--vault-hour) / 4));
+}
+.vault-col.today { background-color: rgba(255, 207, 122, 0.06); }
+/* the night, 11 PM to 7 AM on every day: off-limits, so it's dark and hatched and nothing lands there */
+.vault-night {
+  position: absolute; left: 0; right: 0; z-index: 1; pointer-events: none;
+  background:
+    repeating-linear-gradient(135deg, rgba(0, 0, 0, 0.32) 0 6px, rgba(0, 0, 0, 0.18) 6px 12px),
+    rgba(8, 6, 18, 0.55);
+  box-shadow: inset 0 0 0 1px rgba(120, 130, 200, 0.08);
+}
+.vault-block {
+  position: absolute; box-sizing: border-box; overflow: hidden; padding: 3px 18px 6px 7px; border-radius: 5px; cursor: grab;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--lane-bg) 90%, #fff), var(--lane-bg));
+  border: 1px solid color-mix(in srgb, var(--lane) 55%, transparent); border-left: 4px solid var(--lane);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+  display: flex; flex-direction: column; gap: 1px; font-size: 12px; line-height: 1.25;
+  transition: opacity 0.12s, box-shadow 0.12s;
+}
+.vault-block:hover { box-shadow: 0 0 0 1px var(--lane), 0 4px 12px rgba(0, 0, 0, 0.5); z-index: 2; }
+.vault-block.moving { opacity: 0.35; }
+.vault-bname { font-weight: 800; color: #fff6e0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vault-btime { color: rgba(255, 246, 224, 0.7); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.vault-block.short { flex-direction: row; align-items: center; gap: 6px; padding-top: 1px; padding-bottom: 1px; }
+.vault-block.short .vault-bname { flex: 0 1 auto; min-width: 0; } /* the name keeps its room, the time gives way */
+.vault-block.short .vault-btime { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 11px; }
+/* one day on its own: each block's name and time sit in its middle (even padding so the ✕ room doesn't pull it off) */
+.vault-view.focused .vault-block { align-items: center; justify-content: center; text-align: center; padding-left: 18px; padding-right: 18px; }
+.vault-view.focused .vault-bname, .vault-view.focused .vault-btime { max-width: 100%; }
+.vault-view.focused .vault-block.short .vault-btime { flex: 0 1 auto; }
+.vault-unblock {
+  position: absolute; top: 2px; right: 2px; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 4px;
+  display: grid; place-items: center; cursor: pointer; color: #fff6e0; background: rgba(0, 0, 0, 0.35);
+  opacity: 0; transition: opacity 0.12s;
+}
+.vault-unblock svg { width: 11px; height: 11px; }
+.vault-block:hover .vault-unblock, .vault-unblock:focus-visible { opacity: 1; }
+.vault-unblock:hover { background: #a33a22; }
+.vault-grip { position: absolute; left: 0; right: 0; bottom: 0; height: 7px; cursor: ns-resize; }
+.vault-grip::after {
+  content: ''; position: absolute; left: 50%; bottom: 2px; width: 18px; height: 2px; margin-left: -9px; border-radius: 2px;
+  background: rgba(255, 246, 224, 0.5); opacity: 0; transition: opacity 0.12s;
+}
+.vault-block:hover .vault-grip::after { opacity: 1; }
+.vault-view.resizing, .vault-view.resizing * { cursor: ns-resize !important; }
+.vault-view.dragging .vault-unblock { display: none; }
+
+.vault-ghost {
+  position: absolute; left: 2px; right: 2px; z-index: 3; pointer-events: none; box-sizing: border-box; padding: 3px 7px;
+  border-radius: 5px; border: 2px dashed var(--lantern); background: rgba(255, 207, 122, 0.14);
+  font-size: 12px; font-weight: 800; color: var(--lantern);
+}
+.vault-now {
+  position: absolute; z-index: 4; height: 2px; pointer-events: none; background: #ff7a4d;
+  left: calc(var(--vault-gutter) + (100% - var(--vault-gutter)) / var(--vault-cols, 7) * var(--day, 0));
+  width: calc((100% - var(--vault-gutter)) / var(--vault-cols, 7));
+  box-shadow: 0 0 8px rgba(255, 122, 77, 0.7);
+}
+.vault-now::before { content: ''; position: absolute; left: -5px; top: -4px; width: 10px; height: 10px; border-radius: 50%; background: #ff7a4d; }
+
+/* rest: the free time between blocks, see-through and never booked */
+.vault-rest {
+  position: absolute; left: 3px; right: 3px; z-index: 0; pointer-events: none; border-radius: 6px;
+  background: repeating-linear-gradient(135deg, rgba(143, 179, 106, 0.07) 0 6px, transparent 6px 12px);
+  display: flex; align-items: center; justify-content: center;
+}
+.vault-rest span { font-size: 10px; font-weight: 800; letter-spacing: 1.5px; text-transform: uppercase; color: rgba(143, 179, 106, 0.45); }
+.vault-view.dragging .vault-rest { opacity: 0.4; }
+
+/* the overrun: time a block ran over, in quarter hours, hanging red under it (it ends flat on the block's bottom).
+   Set by hand with the red handle (.vault-overgrip); nothing else moves because of it. */
+.vault-overrun {
+  position: absolute; box-sizing: border-box; z-index: 1; border-radius: 0 0 5px 5px; cursor: grab;
+  background:
+    repeating-linear-gradient(135deg, rgba(224, 83, 58, 0.32) 0 6px, rgba(224, 83, 58, 0.18) 6px 12px);
+  border: 1px solid color-mix(in srgb, var(--stolen) 70%, transparent); border-top: 0; border-left: 4px solid var(--stolen);
+  box-shadow: 0 2px 8px rgba(224, 83, 58, 0.3);
+}
+.vault-block.overran { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.vault-ran { color: #ffb39e; font-weight: 800; }
+/* the red handle: a small red tab at the block's bottom right (shown on hover), or at the foot of its red stretch.
+   Apart from the plan grip (.vault-grip), which changes where it's planned to end. */
+.vault-overgrip {
+  position: absolute; right: 4px; bottom: 0; z-index: 2; width: 22px; height: 9px; cursor: ns-resize;
+  border-radius: 4px 4px 0 0; background: var(--stolen); box-shadow: 0 0 6px rgba(224, 83, 58, 0.6);
+  opacity: 0; transition: opacity 0.12s;
+}
+.vault-overrun .vault-overgrip { border-radius: 4px 4px 4px 4px; bottom: -4px; }
+.vault-block:hover .vault-overgrip, .vault-overrun:hover .vault-overgrip, .vault-view.resizing .vault-overgrip { opacity: 1; }
+
+/* the Neglected bin, at the foot of the ledger: blocks let go of, to look back on tomorrow */
+/* pinned to the ledger's bottom so it's always there to drop on, however long the todos run */
+.vault-bin {
+  position: sticky; bottom: -16px; margin: 14px -6px -16px; padding: 2px 14px 14px; max-height: 40vh; overflow-y: auto;
+  border-radius: 8px 8px 0 0; border: 1px dashed rgba(90, 56, 32, 0.4); border-bottom: 0;
+  background: #e9d6aa; box-shadow: 0 -6px 12px rgba(120, 80, 30, 0.18); transition: box-shadow 0.15s, background-color 0.15s;
+}
+.vault-bin.drop-target { background: #e8c8a6; box-shadow: inset 0 0 0 2px #a33a22, 0 -6px 12px rgba(120, 80, 30, 0.18); }
+.vault-bin h4 { margin: 8px 0 4px; font-size: 11px; font-weight: 800; color: rgba(58, 38, 20, 0.6); }
+.vault-bin .vault-none { margin: 4px 0 0; }
+.vault-binned {
+  position: relative; display: grid; grid-template-columns: auto 1fr; column-gap: 7px; padding: 5px 26px 5px 9px; border-radius: 6px; cursor: grab;
+  font-size: 13px; font-weight: 700; color: rgba(58, 38, 20, 0.75); background: rgba(255, 255, 255, 0.35);
+  border: 1px solid rgba(90, 56, 32, 0.2); border-left: 4px solid color-mix(in srgb, var(--lane) 60%, #9a8c7a);
+}
+.vault-binned:hover { background: rgba(255, 255, 255, 0.7); }
+.vault-binned .vault-chip-name { text-decoration: line-through; text-decoration-color: rgba(58, 38, 20, 0.35); }
+.vault-binned small { grid-column: 2; font-size: 11px; font-weight: 600; color: rgba(58, 38, 20, 0.55); font-variant-numeric: tabular-nums; }
+.vault-unbin {
+  position: absolute; top: 50%; right: 4px; width: 18px; height: 18px; margin-top: -9px; padding: 0; border: 0; border-radius: 4px;
+  display: grid; place-items: center; cursor: pointer; color: rgba(58, 38, 20, 0.6); background: none; opacity: 0;
+}
+.vault-unbin svg { width: 11px; height: 11px; }
+.vault-binned:hover .vault-unbin, .vault-unbin:focus-visible { opacity: 1; }
+.vault-unbin:hover { background: #a33a22; color: #fff6e0; }
