@@ -144,7 +144,8 @@ removed, so a withered token's type (and any later picks) stay locked in for the
 needed (`needsPick`, shown as the `#groveAlert` ❗ on the logo and the `#grovePick` cards in the Grove view)
 while `picks.length <= tokens`; earned slots without a pick show as a "?" coin. The server only checks
 `slot === picks.length` (double-click/stale guard); whether a pick is allowed is up to the client,
-since the Grove total is derived there. `migrateGrove()` seeded the 7 pre-type tokens at startup.
+since the Grove total is derived there. `migrateGrove()` gives a file without picks an empty log at startup
+(it once seeded the 7 pre-type tokens; a fresh install now starts with none, on purpose).
 
 **Spending tokens (the campfire).** The 🔥 `#campfireBtn` under `#groveTokens` opens `#spendSheet`
 (`openSpend` → pick type + count → `submitSpend` asks "Are you sure?" → `POST /api/grove/spends`). Every
@@ -458,7 +459,8 @@ error text for me to read.
 - Because the server holds data in memory, **hand edits to `projects.json` only stick if the
   server is stopped**.
 - `templates.json` is the opposite: it is re-read on every `/api/templates` request, so edits show
-  up without a restart. It is created with default routines on first start. Templates are
+  up without a restart. It is created empty (`{ "templates": [] }`, no example routines, on purpose)
+  on first start. `data/` is git-ignored: a fresh clone starts with no data at all. Templates are
   validated by `loadTemplates()`: each needs a `name` and a non-empty `tasks` list, and each task
   needs a `name` (an old `percent` is ignored). The `id` falls back to a slug of
   the name and must stay stable, since it links a day's instance to its template.

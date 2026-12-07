@@ -287,7 +287,8 @@ token count.
 
 ## Daily routines (task templates)
 
-Routines live in `data/templates.json` (created on first start with a "Get out of bed" example).
+Routines live in `data/templates.json` (created empty on first start). The `data/` folder is
+git-ignored, so a fresh clone starts with no routines, trackers or Grove tokens.
 You can manage them in the app or by hand:
 
 - **In the app:** choose **Routines → ＋ New routine**, give it a name and

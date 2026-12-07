@@ -17,33 +17,10 @@ const TEMPLATES_FILE = path.join(DATA_DIR, 'templates.json');
 const JOURNAL_FILE = path.join(DATA_DIR, 'journal.json');
 const MIND_FILE = path.join(DATA_DIR, 'mindspace.json');
 
-// Written to data/templates.json the first time the server starts.
-// Routines can be added in the app (Plant → Routine) or by editing that file by hand;
-// the server re-reads it on every request.
-const DEFAULT_TEMPLATES = {
-  templates: [
-    {
-      id: 'get-out-of-bed',
-      name: 'Get out of bed',
-      tasks: [
-        { name: 'Fold sheet' },
-        { name: 'Brush teeth' },
-        { name: 'Breakfast or lunch' },
-      ],
-    },
-    {
-      id: 'bedtime',
-      name: 'Bedtime',
-      tasks: [
-        { name: 'Put phone away' },
-        { name: 'Brush teeth' },
-        { name: 'Wash face' },
-        { name: "Lay out tomorrow's clothes" },
-        { name: 'Lights out' },
-      ],
-    },
-  ],
-};
+// Written to data/templates.json the first time the server starts: no routines, so a fresh
+// install starts empty. Routines can be added in the app (Plant → Routine) or by editing that
+// file by hand; the server re-reads it on every request.
+const DEFAULT_TEMPLATES = { templates: [] };
 
 // ---------- storage ----------
 function loadDb() {
@@ -98,12 +75,11 @@ const VAULT_SLEEP = 23;
 // Blocks start and end on the quarter hour (same in app.js)
 const VAULT_STEP = 4;
 
-// The 7 generic tokens grown before types existed
-const FIRST_PICKS = ['design', 'design', 'terraform', 'terraform', 'building', 'building', 'recruit'];
+// A file without Grove picks gets an empty log: a fresh install has no tokens yet.
+// (Files from before token types already had their first picks seeded back then.)
 function migrateGrove() {
   if (db.grove && Array.isArray(db.grove.picks)) return false;
-  const at = now();
-  db.grove = { ...(db.grove || {}), picks: FIRST_PICKS.map((type) => ({ type, at })) };
+  db.grove = { ...(db.grove || {}), picks: [] };
   return true;
 }
 
@@ -1487,10 +1463,7 @@ if (migrated) {
   saveDb();
   console.log(`\n  Turned ${migrated} plain project${migrated === 1 ? '' : 's'} into journeys (old file kept at ${backup}).`);
 }
-if (migrateGrove()) {
-  saveDb();
-  console.log(`\n  Gave your ${FIRST_PICKS.length} Grove tokens their types (2 Design, 2 Terraform, 2 Building, 1 Recruit).`);
-}
+if (migrateGrove()) saveDb();
 
 server.listen(PORT, HOST, () => {
   console.log(`\n  🌲 Grove is growing at  http://localhost:${PORT}`);
