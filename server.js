@@ -80,6 +80,8 @@ const VAULT_WAKE = 7;
 const VAULT_SLEEP = 23;
 // Blocks start and end on the quarter hour (same in app.js)
 const VAULT_STEP = 4;
+// a Tree Vault block with this key is an event: a one-off with its own name, not a tracker or todo (same in app.js)
+const VAULT_EVENT = 'event';
 
 // A file without Grove picks gets an empty log: a fresh install has no tokens yet.
 // (Files from before token types already had their first picks seeded back then.)
@@ -613,8 +615,18 @@ async function handleApi(req, res, url) {
   const parts = url.pathname.split('/').filter(Boolean); // ['api','projects',id?,...]
   const method = req.method;
 
-  // GET /api/edition — which Grove this is ('public' or 'personal'), so the page can match it
-  if (parts[1] === 'edition' && parts.length === 2 && method === 'GET') return send(res, 200, { edition: EDITION });
+  // GET /api/edition — which Grove this is ('public' or 'personal'), so the page can match it,
+  // and whether this install has shown its guide yet (the public edition opens it once, on its own)
+  if (parts[1] === 'edition' && parts.length === 2 && method === 'GET') {
+    return send(res, 200, { edition: EDITION, guideSeen: !!db.guideSeenAt });
+  }
+
+  // POST /api/guide/seen — the guide has been opened in this install (kept in projects.json, so a fresh
+  // clone shows it again whatever the browser remembers)
+  if (parts[1] === 'guide' && parts[2] === 'seen' && parts.length === 3 && method === 'POST') {
+    if (!db.guideSeenAt) { db.guideSeenAt = new Date().toISOString(); await saveDb(); }
+    return send(res, 200, { guideSeen: true });
+  }
 
   // /api/templates — routines, stored in data/templates.json
   if (parts[1] === 'templates') {
@@ -774,7 +786,8 @@ async function handleApi(req, res, url) {
 
   // /api/vault/:week — the Tree Vault: one dated week (Sunday to Saturday, keyed by its Sunday) of
   // non-negotiable blocks. db.vault is absent on older files. Each block is { id, key, day, start, end }:
-  // key points at a thing (routine:<templateId>, journey:<id>, todo:<id>), day is 0 (Sunday) to 6, start/end
+  // key points at a thing (routine:<templateId>, journey:<id>, todo:<id>) or is "event" (then it also has a
+  // name, up to 60 characters), day is 0 (Sunday) to 6, start/end
   // are hours on the quarter hour (VAULT_STEP) within that day, and never in the night: 7 ≤ start < end ≤ 23 (VAULT_WAKE / VAULT_SLEEP).
   // Optional: over (hours it ran over, drawn red under the block, end + over ≤ 23) and binned: true (neglected:
   // off the grid, in the bin). Any block can be added, moved, stretched or taken off at any time, past ones too.
@@ -820,8 +833,12 @@ async function handleApi(req, res, url) {
           return send(res, 400, { error: 'The red stretch runs on quarter hours and has to end by 11 PM.' });
         }
         if (b.binned !== undefined && typeof b.binned !== 'boolean') return send(res, 400, { error: 'Binned is yes or no.' });
+        // an event (key "event") points at nothing: it carries its own name, given when it was dropped on a day
+        const name = b.key === VAULT_EVENT ? cleanName(b.name) : '';
+        if (b.key === VAULT_EVENT && !name) return send(res, 400, { error: 'Give the event a name.' });
         ids.add(b.id);
         const kept = { id: b.id, key: b.key, day: b.day, start: b.start, end: b.end };
+        if (name) kept.name = name;
         if (over > 0) kept.over = over;
         if (b.binned) kept.binned = true;
         blocks.push(kept);

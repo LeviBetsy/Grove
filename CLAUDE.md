@@ -148,7 +148,9 @@ dims the page around `#guideSpot`, `#guideArrow` points at the lit element and `
 (`GUIDE_STEPS`, each with selectors in `at`, the first one on screen wins; steps with none showing, like the
 Rookery in the public edition, are left out). `placeGuide` puts the card below, above or beside the target.
 ← → / Esc work through `guideKey` (capture, so Esc doesn't leave the Grove). The public edition opens it on
-its own the first time the Grove view shows in a browser (`autoGuide`, localStorage `grove.guide.seen`).
+its own the first time the Grove view shows in an install (`autoGuide`). The mark is kept by the server, not
+the browser, so a fresh clone shows it again: `db.guideSeenAt` in `projects.json`, read as `guideSeen` from
+`GET /api/edition` (missing = seen) and set by `POST /api/guide/seen` when the guide opens (either edition).
 If you add a topbar button or a Grove panel part, add a step for it.
 
 **Token types.** Tokens are typed: `terraform` (shovel), `recruit` (tree), `design` (blueprint),
@@ -272,6 +274,8 @@ PUT    /api/templates/:id                { name, worth?, tasks, date? }   id nev
 DELETE /api/templates/:id                                  existing day instances are kept
 POST   /api/templates/:id/move           { to }            reorder templates.json; returns all routines
 POST   /api/templates/:id/start          { date: "YYYY-MM-DD" }  returns the existing instance if one exists
+GET    /api/edition                                        { edition: 'public' | 'personal', guideSeen }
+POST   /api/guide/seen                                     mark the guide as shown in this install (db.guideSeenAt)
 GET    /api/grove                                          { picks: [{ type, at }], spends: [{ id, type, count, at, endsAt }] }
 POST   /api/grove/picks                  { type, slot }    lock in the next token type; slot must equal picks.length
 POST   /api/grove/spends                 { type, count, slot }  spend tokens: a count-hour timer; slot must equal spends.length
@@ -301,7 +305,7 @@ PUT    /api/mindspace/:id                { rev, name?, color?, nodes?, links? } 
 DELETE /api/mindspace/:id                                  remove a tree
 POST   /api/mindspace/:id/move           { to }            reorder the trees (no rev change); returns { order: [ids] }
 GET    /api/vault/:week                                    Tree Vault week (week = its Sunday): { week, blocks, before: { week, blocks } } (before = the week before's binned Saturday blocks)
-PUT    /api/vault/:week                  { blocks }        replace that week's blocks [{ id, key, day 0–6, start, end, over?, binned? }] (≤ 200, within 7–23, on quarter hours, end + over ≤ 23); any block may change, past ones too
+PUT    /api/vault/:week                  { blocks }        replace that week's blocks [{ id, key, day 0–6, start, end, over?, binned?, name? }] (name required when key is "event") (≤ 200, within 7–23, on quarter hours, end + over ≤ 23); any block may change, past ones too
 ```
 
 **Tree Vault.** **Only a scheduler, on purpose.** It was restarted (Dec 2026): the reports (Started / Done / Skipped
@@ -333,6 +337,15 @@ listeners, Esc puts it back). `renderVault` is a no-op while `vault.drag` is set
 (`packVaultDay`). `VAULT_HOUR_H` in `app.js` must equal `--vault-hour` in `style.css` (96 px, so a 15-minute block is 24 px and
 still fits one line of text; blocks under `VAULT_SHORT` (30 min) get `.short`, name and time on one line). There is no "Copy last week"
 and no help text under the ledger's title: both were removed on purpose.
+**Events.** The ledger's top section (Events, first in `VAULT_LANES`) holds one chip, **New event**, with key `event`
+(`VAULT_EVENT`, in both files). An event block points at nothing: it carries its own `name` (`cleanName`, required by
+the server for `key: "event"`, dropped from other blocks) and is drawn by `eventThing` (lane `events`, ✦, its own
+plum `--lane`). Dropped on a day it is added **locally, unnamed and unsaved**, with an inline `.vault-name-input` in
+place of its name (`vault.naming` = its id, typed text in `vault.draft` so redraws keep it; the block isn't draggable
+meanwhile). Enter or leaving the box keeps the name (`finishVaultName(true)`), Esc lets it go (and doesn't leave the
+vault); one left unnamed is taken away. `saveVault` never sends unnamed events. Double-click an event to rename it
+(`renameVaultEvent`; empty keeps the old name). The blur check is deferred on purpose: a redraw removes the focused
+box mid-draw, which can fire `focusout` there. Events add nothing to the Grove. Unbinning keeps the name.
 **Meal colour.** Lunch and Dinner (`VAULT_MEALS`, keys `routine:lunch` / `routine:dinner`) get `.meal`
 (`vaultTint`), a blue `--lane` of their own, on their blocks and their ledger chips. The ledger lists them
 in their own Meals section (☀ like routines, no plate icon on purpose) above Routines (`VAULT_LANES`, left out when empty); their keys are still `routine:`.

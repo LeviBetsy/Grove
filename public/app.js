@@ -123,7 +123,8 @@ const api = {
   editQuest: (id, body) => req('PATCH', `/api/quests/${encodeURIComponent(id)}`, body),
   removeQuest: (id) => req('DELETE', `/api/quests/${encodeURIComponent(id)}`),
   pickQuest: (id, picked, date) => req('POST', `/api/quests/${encodeURIComponent(id)}/pick`, { picked, date }),
-  edition: () => req('GET', '/api/edition'),                                       // { edition: 'public' | 'personal' }
+  edition: () => req('GET', '/api/edition'),                                       // { edition: 'public' | 'personal', guideSeen }
+  guideSeen: () => req('POST', '/api/guide/seen'),                                 // the guide was shown in this install
   letters: () => req('GET', '/api/letters'),                                      // every Rookery call returns the whole list
   sendLetter: (body) => req('POST', '/api/letters', body),                         // { company, position, note? }
   removeLetter: (id) => req('DELETE', `/api/letters/${encodeURIComponent(id)}`),
@@ -1156,10 +1157,10 @@ const GUIDE_STEPS = () => [
     text: 'Things you want to change about yourself. Only focus on two things at a time. Quests don\'t fill the Grove: they\'re just for you.' },
   { at: ['#rookeryBtn'], title: 'The Rookery',
     text: 'Every job application you send is a letter a raven carries off. Each one fills 5% of the Grove bar.' },
-  { at: ['#mindBtn'], title: 'Mind Space',
-    text: 'A night sky for analyzing thoughts.' },
   { at: ['#vaultBtn'], title: 'Tree Vault',
     text: 'Plan your week. Drag routines, journeys and todos onto the days as blocks, and stretch them to fit.' },
+  { at: ['#mindBtn'], title: 'Mind Space',
+    text: 'A night sky for analyzing thoughts.' },
   { at: ['#journalBtn'], title: 'Notebook',
     text: 'A notebook for writing whatever is on your mind. Pages save themselves as you type.' },
   { at: ['#archiveBtn'], title: 'Archive',
@@ -1167,18 +1168,22 @@ const GUIDE_STEPS = () => [
 ];
 const shownEl = (sel) => { const el = $(sel); return el && el.getClientRects().length ? el : null; };
 const guide = { steps: [], i: 0, open: false };
-// The public edition opens the guide on its own the first time the Grove view shows in this browser
-const GUIDE_SEEN = 'grove.guide.seen';
-const guideSeen = () => { try { return !!localStorage.getItem(GUIDE_SEEN); } catch { return true; } };
+// The public edition opens the guide on its own the first time the Grove view shows in this install.
+// The server keeps the mark (db.guideSeenAt), so a fresh clone shows it again in any browser.
+// guideSeen comes from GET /api/edition in applyEdition; a server that doesn't say counts as seen.
+let guideSeen = true;
 function autoGuide() {
-  if (!isPublic() || guideSeen()) return;
+  if (!isPublic() || guideSeen) return;
   // let the tokens and the potion settle first; skip it if the Grove was left meanwhile
-  setTimeout(() => { if (groveOpen && !guide.open && !guideSeen()) openGuide(); }, 700);
+  setTimeout(() => { if (groveOpen && !guide.open && !guideSeen) openGuide(); }, 700);
 }
 
 function openGuide() {
   if (!groveOpen) return;
-  try { localStorage.setItem(GUIDE_SEEN, '1'); } catch { /* private window: it may show again */ }
+  if (!guideSeen) {
+    guideSeen = true;
+    queue = queue.then(() => api.guideSeen()).catch(() => { /* it may open once more next time */ });
+  }
   closeMenus();
   guide.steps = GUIDE_STEPS().map((s) => ({ ...s, el: s.at.map(shownEl).find(Boolean) })).filter((s) => s.el);
   if (!guide.steps.length) return;
@@ -2945,6 +2950,10 @@ function thingOf(key) {
   if (kind === 'journey') { const p = state.projects.find((x) => x.id === rest && isJourney(x) && !x.archived); return p ? journeyThing(p) : null; }
   return null; // gone, or an older kind of key
 }
+// An event is a one-off block with its own name (key "event", the name on the block), not a tracker or todo.
+// It's named when dropped on a day; one being named has no name yet.
+const VAULT_EVENT = 'event'; // same in server.js
+const eventThing = (b) => ({ key: VAULT_EVENT, lane: 'events', icon: '✦', label: esc(b.name || 'New event') });
 
 // ---------- Tree Vault: the week's non-negotiables, inside the owl's old tree ----------
 // One dated week at a time, Sunday to Saturday, keyed by its Sunday (db.vault[week] on the server).
@@ -2990,6 +2999,8 @@ const vault = {
   before: null,    // { week, blocks }: the week before's binned Saturday blocks (yesterday's bin on a Sunday)
   today: null,     // the date it was last drawn on (a new day redraws it)
   drag: null,      // { kind: 'new' | 'move' | 'unbin' | 'resize', ... } while dragging: nothing redraws
+  naming: null,    // the id of the event whose name box is open (just dropped, or double-clicked to rename)
+  draft: '',       // what's typed in that box (kept across redraws)
   scrolled: false, // scrolled to the morning since the vault opened?
 };
 
@@ -3321,6 +3332,7 @@ function layoutVault() {
 // Fetch a week (on the write queue, so it lands after any save in flight)
 function loadVault(week) {
   cancelVaultDrag();
+  vault.naming = null; // an unnamed event goes with the week it was on
   vault.week = week;
   vault.blocks = [];
   vault.before = null;
@@ -3360,8 +3372,10 @@ function saveVault(blocks) {
   const week = vault.week;
   vault.blocks = blocks;
   renderVault();
+  // an event still being named isn't sent (it has no name yet)
+  const named = blocks.filter((b) => b.key !== VAULT_EVENT || b.name);
   queue = queue.then(async () => {
-    try { await api.setVault(week, blocks); }
+    try { await api.setVault(week, named); }
     catch (e) { toast(e.message); await reloadVault(week); }
   });
 }
@@ -3370,7 +3384,37 @@ function saveVault(blocks) {
 // removed on purpose)
 function addVaultBlock(key, day, start, len) {
   if (vault.blocks.length >= VAULT_MAX) { toast(`A week can hold up to ${VAULT_MAX} blocks. Take some off first.`); return; }
-  saveVault([...vault.blocks, { id: vaultId(), key, day, start, end: start + len }]);
+  const b = { id: vaultId(), key, day, start, end: start + len };
+  if (key !== VAULT_EVENT) { saveVault([...vault.blocks, b]); return; }
+  // an event lands unnamed with its name box open; it's only saved once it has a name
+  vault.blocks = [...vault.blocks, { ...b, name: '' }];
+  vault.naming = b.id;
+  vault.draft = '';
+  renderVault();
+}
+
+// Close an event's name box: Enter or leaving it keeps the name typed, Esc (keep = false) doesn't. An event
+// that never got a name (just dropped) is taken away again; a rename left empty keeps its old name.
+function finishVaultName(keep) {
+  const id = vault.naming;
+  if (!id) return;
+  const name = keep ? vault.draft.trim().replace(/\s+/g, ' ').slice(0, 60) : '';
+  vault.naming = null;
+  const b = vault.blocks.find((x) => x.id === id);
+  if (!b) { renderVault(); return; }
+  if (name && name !== b.name) { saveVault(vault.blocks.map((x) => (x.id === id ? { ...x, name } : x))); return; }
+  if (!b.name) vault.blocks = vault.blocks.filter((x) => x.id !== id);
+  renderVault();
+}
+
+// Double-click an event to rename it
+function renameVaultEvent(id) {
+  if (vault.naming) finishVaultName(true);
+  const b = vault.blocks.find((x) => x.id === id && x.key === VAULT_EVENT);
+  if (!b) return;
+  vault.naming = id;
+  vault.draft = b.name;
+  renderVault();
 }
 
 // Moving keeps the block's length and its red overrun (cut short if it would reach past 11 PM)
@@ -3394,6 +3438,7 @@ function unbinVaultBlock(week, id, day, start) {
   const b = from.find((x) => x.id === id);
   if (!b) return;
   const placed = { id: b.id, key: b.key, day, start, end: start + (b.end - b.start) };
+  if (b.name) placed.name = b.name; // an event keeps its name
   if (week === vault.week) { saveVault(vault.blocks.map((x) => (x.id === id ? placed : x))); return; }
   // from the week before (yesterday's bin on a Sunday): taken off there, added here as a new block
   if (vault.blocks.length >= VAULT_MAX) { toast(`A week can hold up to ${VAULT_MAX} blocks. Take some off first.`); return; }
@@ -3429,9 +3474,10 @@ function packVaultDay(blocks) {
   return out;
 }
 
-// the ledger's sections, top to bottom. Meals (Lunch, Dinner: VAULT_MEALS) sit apart above the other routines,
+// the ledger's sections, top to bottom. Events is one name, New event, to drag onto a day and name there. Meals (Lunch, Dinner: VAULT_MEALS) sit apart above the other routines,
 // and their section is left out when there are none.
 const VAULT_LANES = [
+  { lane: 'events', icon: '✦', title: 'Events', items: () => [{ key: VAULT_EVENT, label: 'New event' }] },
   { lane: 'routines', icon: '☀', title: 'Meals', items: () => state.templates.filter((t) => VAULT_MEALS.has(`routine:${t.id}`)).map(routineThing), hideEmpty: true },
   { lane: 'routines', icon: '☀', title: 'Routines', items: () => state.templates.filter((t) => !VAULT_MEALS.has(`routine:${t.id}`)).map(routineThing), empty: 'No routines yet.' },
   { lane: 'journeys', icon: '🧭', title: 'Journeys', items: () => liveProjects().filter(isJourney).map(journeyThing), empty: 'No journeys under way.' },
@@ -3470,8 +3516,12 @@ function renderVault() {
 
   // the blocks whose things still exist, with their names (binned ones go to the bin, not the grid)
   const things = new Map();
-  const thing = (key) => { if (!things.has(key)) things.set(key, thingOf(key)); return things.get(key); };
-  const shown = vault.blocks.filter((b) => thing(b.key) && !b.binned);
+  const thing = (b) => {
+    if (b.key === VAULT_EVENT) return eventThing(b); // its own name, not looked up
+    if (!things.has(b.key)) things.set(b.key, thingOf(b.key));
+    return things.get(b.key);
+  };
+  const shown = vault.blocks.filter((b) => thing(b) && !b.binned);
   vault.today = today;
 
   // the ledger: names only, to drag
@@ -3515,7 +3565,13 @@ function renderVault() {
     const rest = (mine.length ? vaultRest(day, mine) : []).map((g) => `<div class="vault-rest" style="top:${g.from / 60 * H}px;height:${(g.to - g.from) / 60 * H}px"
       title="Rest · ${clock(g.from)} – ${clock(g.to)}">${g.to - g.from >= 45 ? '<span>rest</span>' : ''}</div>`).join('');
     return `<div class="vault-col${d === today ? ' today' : ''}" data-day="${day}">${night}${rest}${mine.map((b) => {
-      const it = thing(b.key), { col, n } = pack.get(b.id), len = b.end - b.start, over = overOf(b);
+      const it = thing(b), { col, n } = pack.get(b.id), len = b.end - b.start, over = overOf(b);
+      const naming = vault.naming === b.id;
+      // an event's name box (just dropped, or double-clicked): not draggable meanwhile, so the text can be selected
+      const name = naming
+        ? `<input class="vault-name-input" type="text" maxlength="60" value="${esc(vault.draft)}" placeholder="Name the event" aria-label="Event name">`
+        : `<span class="vault-bname"><span aria-hidden="true">${it.icon}</span> ${it.label}</span>`;
+      const rename = b.key === VAULT_EVENT ? ' · double-click to rename' : '';
       const pos = `left:calc(${(col / n) * 100}% + 2px);width:calc(${100 / n}% - 4px)`;
       const ran = over ? ` · ran ${vaultOverLabel(over)} over, to ${hourLabel(vaultTail(b))}` : '';
       // the red stretch it ran over, hanging under it; its handle sits at its bottom (set with the red handle)
@@ -3523,10 +3579,10 @@ function renderVault() {
         title="${it.label} ran ${vaultOverLabel(over)} over"><span class="vault-overgrip" data-overgrip title="Drag to say how far it ran over" aria-hidden="true"></span></div>` : '';
       // the ✕, the plan grip and the red handle: every block can be taken off, moved (draggable), stretched and
       // said to have run over, whenever
-      return `<div class="vault-block lane-${it.lane}${vaultTint(b.key)}${len < VAULT_SHORT ? ' short' : ''}${over ? ' overran' : ''}" draggable="true" data-id="${esc(b.id)}"
+      return `<div class="vault-block lane-${it.lane}${vaultTint(b.key)}${len < VAULT_SHORT ? ' short' : ''}${over ? ' overran' : ''}${naming ? ' naming' : ''}" draggable="${!naming}" data-id="${esc(b.id)}"
         style="top:${b.start * H}px;height:${len * H}px;${pos}"
-        title="${it.label} · ${vaultSpan(b)}${ran}">
-        <span class="vault-bname"><span aria-hidden="true">${it.icon}</span> ${it.label}</span>
+        title="${it.label} · ${vaultSpan(b)}${ran}${rename}">
+        ${name}
         <span class="vault-btime">${vaultSpan(b)}${over ? ` <b class="vault-ran">+${vaultOverLabel(over)}</b>` : ''}</span>
         <button type="button" class="vault-unblock" data-unblock title="Take it off the week" aria-label="Take ${it.label} off ${VAULT_DAYS[day]}">${X_SVG}</button>
         <span class="vault-grip" aria-hidden="true"></span>
@@ -3542,6 +3598,9 @@ function renderVault() {
   // the day headers line up with the columns whatever the scrollbar takes
   $('#vaultView').style.setProperty('--vault-scrollbar', `${scroll.offsetWidth - scroll.clientWidth}px`);
   placeVaultNow();
+  // an event's name box takes the keys as soon as it's drawn
+  const box = $('#vaultGrid').querySelector('.vault-name-input');
+  if (box) { box.focus({ preventScroll: true }); box.select(); }
 }
 
 // The Neglected bin, at the foot of the ledger: blocks you had to let go, to look back on. It lists today and
@@ -3557,12 +3616,12 @@ function vaultBinHtml(days, thing) {
   const yesterday = plusDays(today, -1);
   const groups = want.filter(Boolean).map(({ week, day, date }) => {
     const from = week === vault.week ? vault.blocks : vault.before?.blocks || [];
-    const rows = from.filter((b) => b.binned && b.day === day && thing(b.key)).sort((x, y) => x.start - y.start);
+    const rows = from.filter((b) => b.binned && b.day === day && thing(b)).sort((x, y) => x.start - y.start);
     const when = date === today ? 'Today' : date === yesterday ? 'Yesterday' : keyDate(date).toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' });
     return { when, rows, week };
   });
   const body = groups.filter((g) => g.rows.length).map((g) => `<h4>${g.when}</h4>
-    <ul>${g.rows.map((b) => { const it = thing(b.key); return `<li class="vault-binned lane-${it.lane}${vaultTint(b.key)}" draggable="true" data-bin-id="${esc(b.id)}" data-bin-week="${g.week}" title="${it.label} · was ${vaultSpan(b)} · drag onto a day to plan it again">
+    <ul>${g.rows.map((b) => { const it = thing(b); return `<li class="vault-binned lane-${it.lane}${vaultTint(b.key)}" draggable="true" data-bin-id="${esc(b.id)}" data-bin-week="${g.week}" title="${it.label} · was ${vaultSpan(b)} · drag onto a day to plan it again">
       <span class="vault-chip-icon" aria-hidden="true">${it.icon}</span><span class="vault-chip-name">${it.label}</span>
       <small>${vaultSpan(b)}</small>
       <button type="button" class="vault-unbin" data-unbin title="Throw it out" aria-label="Throw ${it.label} out of the bin">${X_SVG}</button>
@@ -3670,6 +3729,28 @@ function wireVault() {
     if (x) { removeVaultBlock(x.closest('.vault-block').dataset.id); return; }
     const out = e.target.closest('[data-unbin]');
     if (out) { const row = out.closest('.vault-binned'); dropBinned(row.dataset.binWeek, row.dataset.binId); }
+  });
+  // an event's name box: Enter keeps the name, Esc lets it go (and doesn't leave the vault), leaving it keeps it
+  view.addEventListener('keydown', (e) => {
+    if (!e.target.closest?.('.vault-name-input')) return;
+    e.stopPropagation();
+    if (e.key === 'Enter') { e.preventDefault(); finishVaultName(true); }
+    else if (e.key === 'Escape') { e.preventDefault(); finishVaultName(false); }
+  });
+  view.addEventListener('input', (e) => {
+    if (e.target.closest?.('.vault-name-input')) vault.draft = e.target.value;
+  });
+  // Leaving the box keeps the name. Checked a moment later: a redraw takes the box away (which can blur it in
+  // the middle of drawing) and draws it again with its draft and the focus, and that isn't leaving it.
+  view.addEventListener('focusout', (e) => {
+    if (!e.target.closest?.('.vault-name-input')) return;
+    setTimeout(() => {
+      if (vault.naming && !document.activeElement?.matches('.vault-name-input')) finishVaultName(true);
+    });
+  });
+  view.addEventListener('dblclick', (e) => {
+    const block = e.target.closest('.vault-block');
+    if (block && !block.classList.contains('naming') && !e.target.closest('button')) renameVaultEvent(block.dataset.id);
   });
   view.addEventListener('pointerdown', (e) => {
     if (e.button !== 0 || vault.drag) return;
@@ -5873,15 +5954,16 @@ function wire() {
 }
 
 // Match the page to the server's edition. The public edition has no Rookery and only Reward tokens.
-function applyEdition(edition) {
+function applyEdition(edition, seen = true) {
   EDITION = edition === 'public' ? 'public' : 'personal';
+  guideSeen = seen !== false;
   TOKEN_TYPES = isPublic() ? REWARD_TOKENS : PERSONAL_TOKENS;
   document.body.classList.toggle('edition-public', isPublic());
 }
 
 async function init() {
   // first, so nothing is drawn with the wrong tokens; a server from before editions is a personal one
-  try { applyEdition((await api.edition()).edition); }
+  try { const e = await api.edition(); applyEdition(e.edition, e.guideSeen); }
   catch { applyEdition('personal'); }
   buildForest();
   startSky();

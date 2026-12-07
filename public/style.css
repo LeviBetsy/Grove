@@ -1637,6 +1637,10 @@ button.stask-size:focus-visible { outline: 2px solid var(--gold); outline-offset
 .vault-view .lane-routines { --lane: #e0a046; --lane-bg: #6b4517; }
 .vault-view .lane-journeys { --lane: #8fb36a; --lane-bg: #3d5126; }
 .vault-view .lane-todos { --lane: #d8c79b; --lane-bg: #5a4a30; }
+/* events: one-offs named when dropped on a day (VAULT_EVENT in app.js) */
+.vault-view .lane-events { --lane: #c98bb9; --lane-bg: #5a2e4f; }
+.vault-chip.lane-events { background: color-mix(in srgb, #c98bb9 22%, rgba(255, 255, 255, 0.5)); }
+.vault-chip.lane-events:hover { background: color-mix(in srgb, #c98bb9 32%, rgba(255, 255, 255, 0.8)); }
 /* meals (Lunch, Dinner: VAULT_MEALS in app.js) stand apart from the other routines */
 .vault-view .vault-block.meal, .vault-view .vault-chip.meal, .vault-view .vault-binned.meal { --lane: #6fb3c8; --lane-bg: #24505c; }
 .vault-chip.meal { background: color-mix(in srgb, #6fb3c8 22%, rgba(255, 255, 255, 0.5)); }
@@ -1704,6 +1708,14 @@ button.stask-size:focus-visible { outline: 2px solid var(--gold); outline-offset
 .vault-block:hover { box-shadow: 0 0 0 1px var(--lane), 0 4px 12px rgba(0, 0, 0, 0.5); z-index: 2; }
 .vault-block.moving { opacity: 0.35; }
 .vault-bname { font-weight: 800; color: #fff6e0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* an event's name box, in place of its name (just dropped, or double-clicked) */
+.vault-block.naming { cursor: default; z-index: 3; overflow: visible; }
+.vault-name-input {
+  min-width: 0; width: 100%; box-sizing: border-box; padding: 1px 4px; border-radius: 3px;
+  font: inherit; font-weight: 800; color: #fff6e0; background: rgba(0, 0, 0, 0.35);
+  border: 1px solid var(--lane); outline: none;
+}
+.vault-name-input::placeholder { color: rgba(255, 246, 224, 0.5); font-weight: 600; }
 .vault-btime { color: rgba(255, 246, 224, 0.7); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .vault-block.short { flex-direction: row; align-items: center; gap: 6px; padding-top: 1px; padding-bottom: 1px; }
 .vault-block.short .vault-bname { flex: 0 1 auto; min-width: 0; } /* the name keeps its room, the time gives way */

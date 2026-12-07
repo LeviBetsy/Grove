@@ -54,8 +54,8 @@ Grove opens on the **Grove** view, your master bar and tokens (also the Grove lo
 **Tree Vault** week planner is a click away in the top bar (see **Tree Vault** below). New here? Click the
 **book with a ?** next to the Grove title for a short guide: it lights up the Grove bar, your tokens, the
 campfire and each button in the top bar in turn and explains what they do (**← →** or Next/Back to step,
-**Esc** to close). In the public edition the guide opens on its own the first time you open Grove in a
-browser. There used to be a
+**Esc** to close). In the public edition the guide opens on its own the first time you open a new
+install of Grove (it's remembered as `guideSeenAt` in `data/projects.json`). There used to be a
 **Today** board as well; it has been removed. Its old plans are still in `data/projects.json` as
 `plans`, `hidden` and `slots`, but nothing reads them any more.
 
@@ -192,6 +192,9 @@ The vault:
 
 - **The ledger** on the left lists your meals (Lunch and Dinner, in blue), routines, journeys and open todos. Drag a name onto a day to
   block out an hour from the quarter hour you drop it on.
+- **Events** sit at the top of the ledger: drag **New event** onto a day for a one-off (a dentist visit, a
+  call) and type its name where it lands. Enter or clicking away keeps it, Esc lets it go. Double-click an
+  event to rename it. Events are only on the week; they don't add to the Grove.
 - **Stretch** a block by dragging its bottom edge (15-minute steps, at least 15 minutes). **Move** it by
   dragging it to another time or day; it keeps its length. Take it off with its ✕, or by dropping it back
   on the ledger. Blocks that overlap sit side by side.
